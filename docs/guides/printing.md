@@ -19,6 +19,46 @@ done. Note the trailing slash in `/prints/`.
 The backend sends the lines as they are, without wrapping them, so keep each
 within the paper width (48 characters on 80mm paper).
 
+## Print a structured document
+
+`POST /prints/document` prints a title, sections of label/value rows and an
+optional picture. Use it for any new feature that needs printing rather than
+adding a format of its own. The EngChef desktop app prints its part designs
+through it.
+
+```bash
+curl -X POST http://localhost:8050/prints/document \
+  -H 'Content-Type: application/json' \
+  -d '{
+        "schema_version": 1,
+        "receipt": {
+          "title": "SPUR GEAR GENERATOR",
+          "subtitle": "Big gear · 2026-10-21 14:05",
+          "sections": [
+            {"heading": "Design", "rows": [{"label": "Module m", "value": "2.00 mm"}]},
+            {"heading": "Warnings", "rows": [{"label": "", "value": "Contact ratio 1.12 is low"}]}
+          ]
+        },
+        "image": null
+      }'
+# {"message": "Sent to printer"}
+```
+
+- The title prints bold and double height, the subtitle below it, both centred.
+- Each row prints its label on the left and its value right-aligned. If both
+  don't fit on one line, the value moves to the next line. An empty label
+  prints the value alone, wrapped.
+- Unicode is reduced to ASCII: `Ø` → `dia`, `°` → ` deg`, `×` → `x`,
+  `⚠` → `!`, `₁` → `1`, anything else unknown → `?`.
+- `image` is `{"format": "png", "data_base64": "..."}` or `null`. It is
+  uploaded to MinIO and printed 1:1 and centred, without scaling, so size it
+  to the print width yourself.
+- Other top-level fields are ignored, so a client can send extra data.
+- A bad document returns 400 with `{"message": "..."}`. If MinIO or RabbitMQ
+  is unreachable, the call returns 502.
+
+It travels as an [`image_print`](#image_print--worksheets) message.
+
 ## Print line by line
 
 `POST /prints/stream` prints without cutting, so output can build up over time
@@ -73,6 +113,7 @@ sent.
 | `POST /recipes/<id>/print-ingredients` | An ingredient checklist |
 | `GET /tasks/math-problems` | A math worksheet |
 | `POST /prints/`, `POST /prints/stream` | Your text |
+| `POST /prints/document` | A structured document (title, rows, picture) |
 
 ## How a print reaches the printer
 

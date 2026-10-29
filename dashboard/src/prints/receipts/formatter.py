@@ -1,8 +1,12 @@
+import base64
+import binascii
+import hashlib
 import os
 import tempfile
 import textwrap
+import unicodedata
 from datetime import datetime
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from dashboard.src.prints.receipts.section import Section
 from dashboard.src.storage import get_storage_client
@@ -253,5 +257,178 @@ class MathPrinterFormatter(PrinterFormatter):
         self.add_problems(raw_problems["problems"])
         self.add_score(len(raw_problems["problems"]))
         self.add_problem_hash(raw_problems["problem_hash"])
+
+        return self.instructions
+
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+# Characters the printer's code page can't be relied on for. Anything not
+# listed here falls back to its NFKD form (₁ -> 1), then to "?".
+TRANSLITERATIONS = {
+    "Ø": "dia",
+    "ø": "dia",
+    "⌀": "dia",
+    "°": " deg",
+    "×": "x",
+    "⚠": "!",
+    "–": "-",
+    "—": "-",
+    "−": "-",
+    "·": "-",
+    "•": "*",
+    "±": "+/-",
+    "≈": "~",
+    "≤": "<=",
+    "≥": ">=",
+    "µ": "u",
+    "π": "pi",
+    "…": "...",
+    "‘": "'",
+    "’": "'",
+    "“": '"',
+    "”": '"',
+}
+
+
+def to_printable(text) -> str:
+    """Reduce `text` to plain ASCII the receipt printer can print."""
+    out = []
+    for char in str(text):
+        if char.isascii():
+            out.append(char)
+        elif char in TRANSLITERATIONS:
+            out.append(TRANSLITERATIONS[char])
+        else:
+            folded = unicodedata.normalize("NFKD", char)
+            folded = folded.encode("ascii", "ignore").decode()
+            out.append(folded or "?")
+    return "".join(out)
+
+
+class DocumentPrintError(ValueError):
+    """The document can't be printed as sent; the message says why."""
+
+
+class DocumentPrinterFormatter(PrinterFormatter):
+    """Lays out a structured document (`POST /prints/document`).
+
+    The client sends ready-made display strings, so nothing here knows what
+    the document is about: title, subtitle, then each section's rows as
+    "label ....... value", then the picture. New features that need printing
+    send this shape rather than adding a format of their own.
+    """
+
+    def __init__(self, width: int = RECEIPT_WIDTH):
+        super().__init__()
+        self.width = width
+
+    def _process_lines(self, lines):
+        # Already laid out to the paper width; _process_textln would re-wrap
+        # and strip the padding that right-aligns values.
+        for line in lines:
+            self.instructions["instructions"].append({"textln": line})
+
+    def _wrap(self, text) -> List[str]:
+        return textwrap.wrap(text, width=self.width) or [""]
+
+    def layout_row(self, label: str, value: str) -> List[str]:
+        """Label on the left, value right-aligned; the value drops to its own
+        line(s) when both don't fit on one."""
+        label, value = to_printable(label).strip(), to_printable(value).strip()
+        if not label:
+            return self._wrap(value)
+        if len(label) + 1 + len(value) <= self.width:
+            return [label + value.rjust(self.width - len(label))]
+        return self._wrap(label) + [
+            line.rjust(self.width) for line in self._wrap(value)
+        ]
+
+    def add_header(self, title, subtitle):
+        self._process_set(align="center", bold=True, double_height=True)
+        self._process_lines(self._wrap(to_printable(title)))
+        self._process_set(align="center", bold=False, normal_textsize=True)
+        if subtitle:
+            self._process_lines(self._wrap(to_printable(subtitle)))
+        self._process_set(align="left")
+        self._process_ln()
+
+    def add_section(self, section: dict):
+        heading = section.get("heading")
+        if heading:
+            self._process_set(bold=True)
+            self._process_lines(self._wrap(to_printable(heading)))
+            self._process_set(bold=False)
+        for row in section.get("rows") or []:
+            self._process_lines(
+                self.layout_row(row.get("label") or "", row.get("value") or "")
+            )
+        self._process_ln()
+
+    def add_png(self, png: bytes):
+        """Upload the picture to MinIO and print it 1:1, centred."""
+        name = f"print-{hashlib.sha256(png).hexdigest()}.png"
+        fname = os.path.join(tempfile.gettempdir(), name)
+        with open(fname, "wb") as f:
+            f.write(png)
+        try:
+            file_location = get_storage_client("minio").upload_file(fname)
+        finally:
+            os.remove(fname)
+        self._process_image(file_location, center=True)
+
+    @staticmethod
+    def decode_image(image) -> Optional[bytes]:
+        """The PNG bytes of a document's `image`, or None when it has none."""
+        if image is None:
+            return None
+        if not isinstance(image, dict) or image.get("format") != "png":
+            raise DocumentPrintError("image.format must be 'png'")
+        try:
+            png = base64.b64decode(image.get("data_base64") or "", validate=True)
+        except (binascii.Error, TypeError):
+            raise DocumentPrintError("image.data_base64 is not valid base64")
+        if not png.startswith(PNG_SIGNATURE):
+            raise DocumentPrintError("image.data_base64 is not a PNG")
+        return png
+
+    @staticmethod
+    def validate(document) -> None:
+        if not isinstance(document, dict):
+            raise DocumentPrintError("Body must be a JSON object")
+        if document.get("schema_version") != 1:
+            raise DocumentPrintError(
+                f"Unsupported schema_version {document.get('schema_version')!r}; expected 1"
+            )
+        receipt = document.get("receipt")
+        if not isinstance(receipt, dict):
+            raise DocumentPrintError("receipt is required")
+        sections = receipt.get("sections") or []
+        if not isinstance(sections, list) or not all(
+            isinstance(s, dict)
+            and isinstance(s.get("rows") or [], list)
+            and all(isinstance(r, dict) for r in s.get("rows") or [])
+            for s in sections
+        ):
+            raise DocumentPrintError(
+                "receipt.sections must be a list of {heading, rows}"
+            )
+
+    def process(self, document: dict) -> Dict:
+        """Validate `document` and return its print instructions.
+
+        Raises DocumentPrintError for a document that can't be printed. The image
+        is checked before anything is uploaded.
+        """
+        self.validate(document)
+        png = self.decode_image(document.get("image"))
+        receipt = document["receipt"]
+
+        self.add_header(receipt.get("title") or "", receipt.get("subtitle"))
+        for section in receipt.get("sections") or []:
+            self.add_section(section)
+        if png is not None:
+            self.add_png(png)
+        self._process_ln(3)
 
         return self.instructions
