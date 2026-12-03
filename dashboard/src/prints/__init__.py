@@ -1,9 +1,16 @@
 import json
 import time
+from logging import getLogger
 
 from flask import Blueprint, current_app, request
 
 from dashboard.src.prints.print_manager import PrintManager
+from dashboard.src.prints.receipts.formatter import (
+    DocumentPrinterFormatter,
+    DocumentPrintError,
+)
+
+logger = getLogger(__name__)
 
 prints = Blueprint("print", __name__, url_prefix="/prints")
 
@@ -20,6 +27,47 @@ def print_text():
         exchange="", routing_key="text_print", body=json.dumps(text)
     )
     return {"status": "complete"}
+
+
+@prints.route("/document", methods=["POST"])
+def print_document():
+    """Print a structured document: title, sections of label/value rows and
+    an optional picture. Any client can print through this without the
+    backend knowing what the document is about.
+
+    Body (schema_version 1):
+        {
+          "schema_version": 1,
+          "receipt": {
+            "title": "...", "subtitle": "...",
+            "sections": [{"heading": "...", "rows": [{"label": "", "value": ""}]}]
+          },
+          "image": {"format": "png", "data_base64": "..."} | null
+        }
+
+    Other top-level fields (e.g. EngChef's tool, inputs, results) are ignored.
+    Every POST is a new print job.
+    """
+    document = request.get_json(silent=True)
+    try:
+        instructions = DocumentPrinterFormatter().process(document)
+    except DocumentPrintError as e:
+        return {"message": str(e)}, 400
+    except Exception:
+        logger.exception("Could not upload document image")
+        return {"message": "Could not store the image for printing"}, 502
+
+    logger.info("Printing document %r", document["receipt"].get("title"))
+    try:
+        rabbit_client = current_app.config["message_broker_client"]
+        rabbit_client.send_message(
+            exchange="", routing_key="image_print", body=json.dumps(instructions)
+        )
+    except Exception:
+        logger.exception("Could not queue document print")
+        return {"message": "Could not reach the printer queue"}, 502
+
+    return {"message": "Sent to printer"}
 
 
 @prints.route("/stream", methods=["POST"])

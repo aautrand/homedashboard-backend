@@ -1,10 +1,17 @@
+import base64
 from datetime import datetime
 from unittest.mock import patch
 
+import pytest
+
 from dashboard.src.prints.receipts.formatter import (
+    PNG_SIGNATURE,
+    DocumentPrinterFormatter,
+    DocumentPrintError,
     MathPrinterFormatter,
     PrinterFormatter,
     ReceiptFormatter,
+    to_printable,
 )
 from dashboard.src.prints.receipts.section import (
     MultiElementSection,
@@ -170,3 +177,132 @@ class TestMathPrinterFormatter:
         result = mpf.process(raw)
         assert "instructions" in result
         assert len(result["instructions"]) > 0
+
+
+def sample_document(**overrides):
+    document = {
+        "schema_version": 1,
+        "tool": "spur-gear",
+        "receipt": {
+            "title": "SPUR GEAR GENERATOR",
+            "subtitle": "Big gear · 2026-10-21 14:05",
+            "sections": [
+                {
+                    "heading": "Design",
+                    "rows": [{"label": "Module m", "value": "2.00 mm"}],
+                },
+                {
+                    "heading": "Warnings",
+                    "rows": [{"label": "", "value": "Contact ratio 1.12 is low"}],
+                },
+            ],
+        },
+        "image": None,
+    }
+    document.update(overrides)
+    return document
+
+
+def png_image(data=PNG_SIGNATURE + b"rest"):
+    return {"format": "png", "data_base64": base64.b64encode(data).decode()}
+
+
+def textlns(instructions):
+    return [i["textln"] for i in instructions["instructions"] if "textln" in i]
+
+
+class TestToPrintable:
+
+    def test_ascii_unchanged(self):
+        assert to_printable("Module m 2.00 mm") == "Module m 2.00 mm"
+
+    def test_transliterations(self):
+        assert to_printable("Ø6 × 20° ⚠ a–b") == "dia6 x 20 deg ! a-b"
+
+    def test_subscript_folds_to_digit(self):
+        assert to_printable("z₁") == "z1"
+
+    def test_unknown_becomes_question_mark(self):
+        assert to_printable("☃") == "?"
+
+
+class TestDocumentPrinterFormatter:
+
+    def test_row_fits_on_one_line(self):
+        ppf = DocumentPrinterFormatter(width=20)
+        assert ppf.layout_row("Module m", "2.00 mm") == ["Module m     2.00 mm"]
+
+    def test_row_value_drops_to_next_line(self):
+        ppf = DocumentPrinterFormatter(width=20)
+        lines = ppf.layout_row("Pitch diameter d1", "40.000 mm")
+        assert lines == ["Pitch diameter d1", "           40.000 mm"]
+
+    def test_row_without_label_wraps_value(self):
+        ppf = DocumentPrinterFormatter(width=20)
+        lines = ppf.layout_row("", "Contact ratio 1.12 is low")
+        assert lines == ["Contact ratio 1.12", "is low"]
+
+    def test_row_transliterates(self):
+        ppf = DocumentPrinterFormatter(width=20)
+        assert ppf.layout_row("Bore", "Ø6") == ["Bore            dia6"]
+
+    def test_process_lays_out_receipt(self):
+        result = DocumentPrinterFormatter(width=32).process(sample_document())
+        assert textlns(result) == [
+            "SPUR GEAR GENERATOR",
+            "Big gear - 2026-10-21 14:05",
+            "Design",
+            "Module m                 2.00 mm",
+            "Warnings",
+            "Contact ratio 1.12 is low",
+        ]
+        assert result["instructions"][0]["set"]["bold"] is True
+        assert result["instructions"][-1] == {"ln": 3}
+
+    def test_process_without_image_has_no_image_instruction(self):
+        result = DocumentPrinterFormatter().process(sample_document())
+        assert not any("image" in i for i in result["instructions"])
+
+    @patch("dashboard.src.prints.receipts.formatter.get_storage_client")
+    def test_process_uploads_and_prints_image(self, mock_storage):
+        mock_storage.return_value.upload_file.return_value = "http://minio/b/x.png"
+        result = DocumentPrinterFormatter().process(sample_document(image=png_image()))
+        images = [i["image"] for i in result["instructions"] if "image" in i]
+        assert len(images) == 1
+        assert images[0]["img_source"] == "http://minio/b/x.png"
+        assert images[0]["center"] is True
+        mock_storage.return_value.upload_file.assert_called_once()
+
+    @pytest.mark.parametrize(
+        "document",
+        [
+            [],
+            {"receipt": {}},
+            {"schema_version": 2, "receipt": {}},
+            {"schema_version": 1},
+            {"schema_version": 1, "receipt": {"sections": "Design"}},
+            {"schema_version": 1, "receipt": {"sections": [{"rows": ["x"]}]}},
+        ],
+    )
+    def test_rejects_bad_document(self, document):
+        with pytest.raises(DocumentPrintError):
+            DocumentPrinterFormatter().process(document)
+
+    @pytest.mark.parametrize(
+        "image",
+        [
+            {"format": "jpeg", "data_base64": ""},
+            {"format": "png", "data_base64": "not base64!"},
+            png_image(b"GIF89a"),
+        ],
+    )
+    @patch("dashboard.src.prints.receipts.formatter.get_storage_client")
+    def test_rejects_bad_image_before_upload(self, mock_storage, image):
+        with pytest.raises(DocumentPrintError):
+            DocumentPrinterFormatter().process(sample_document(image=image))
+        mock_storage.assert_not_called()
+
+    def test_ignores_unknown_fields(self):
+        document = sample_document(future_field={"x": 1})
+        document["receipt"]["sections"][0]["rows"][0]["extra"] = True
+        assert DocumentPrinterFormatter().process(document)["instructions"]

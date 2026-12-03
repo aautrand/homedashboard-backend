@@ -1,3 +1,4 @@
+import base64
 import json
 from unittest.mock import MagicMock, patch
 
@@ -107,3 +108,70 @@ class TestStreamPrint:
         assert resp.status_code == 200
         # sleep(10) initial + sleep(2) between messages (not after last)
         assert mock_sleep.call_count == 2
+
+
+class TestPrintDocument:
+
+    DOCUMENT = {
+        "schema_version": 1,
+        "tool": "cam-designer",
+        "design_name": "Untitled",
+        "receipt": {
+            "title": "CAM DESIGNER",
+            "subtitle": "Untitled",
+            "sections": [{"heading": "Design", "rows": []}],
+        },
+        "image": None,
+    }
+
+    def test_success(self, client, app):
+        resp = client.post(
+            "/prints/document",
+            data=json.dumps(self.DOCUMENT),
+            content_type="application/json; charset=utf-8",
+        )
+        assert resp.status_code == 200
+        assert resp.get_json() == {"message": "Sent to printer"}
+        call = app.config["message_broker_client"].send_message.call_args
+        assert call.kwargs["routing_key"] == "image_print"
+        assert json.loads(call.kwargs["body"])["instructions"]
+
+    def test_bad_schema_version_is_400(self, client, app):
+        resp = client.post(
+            "/prints/document",
+            data=json.dumps({**self.DOCUMENT, "schema_version": 2}),
+            content_type="application/json",
+        )
+        assert resp.status_code == 400
+        assert "schema_version" in resp.get_json()["message"]
+        app.config["message_broker_client"].send_message.assert_not_called()
+
+    def test_invalid_json_is_400(self, client):
+        resp = client.post(
+            "/prints/document", data="{not json", content_type="application/json"
+        )
+        assert resp.status_code == 400
+
+    @patch("dashboard.src.prints.receipts.formatter.get_storage_client")
+    def test_image_upload_failure_is_502(self, mock_storage, client, app):
+        mock_storage.return_value.upload_file.side_effect = OSError("down")
+        image = {
+            "format": "png",
+            "data_base64": base64.b64encode(b"\x89PNG\r\n\x1a\nrest").decode(),
+        }
+        resp = client.post(
+            "/prints/document",
+            data=json.dumps({**self.DOCUMENT, "image": image}),
+            content_type="application/json",
+        )
+        assert resp.status_code == 502
+        app.config["message_broker_client"].send_message.assert_not_called()
+
+    def test_broker_failure_is_502(self, client, app):
+        app.config["message_broker_client"].send_message.side_effect = OSError()
+        resp = client.post(
+            "/prints/document",
+            data=json.dumps(self.DOCUMENT),
+            content_type="application/json",
+        )
+        assert resp.status_code == 502
