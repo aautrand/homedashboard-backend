@@ -49,7 +49,7 @@ Everything below is only needed for the features that use it.
 | Variable | Default | Purpose |
 |---|---|---|
 | `MINIO_ENDPOINT` | `http://localhost:9000` | Server URL; `https://` enables TLS |
-| `MINIO_BUCKET` | `printer-images` | Default bucket |
+| `MINIO_BUCKET` | `printer-images` | Default bucket, used for printed images. Recordings always go to a bucket named `audio` |
 | `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | `minioadmin` | Credentials |
 | `MINIO_EVENT_TOKEN` | — | Bearer token the bucket-notification webhook must present. Unset means the webhook rejects every call |
 

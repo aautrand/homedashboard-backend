@@ -370,6 +370,8 @@ class TestAIAudioUploadEndpoint:
         assert "url" in json_data
         assert json_data["transcription"] == "hello"
         assert json_data["llm_response"] == "world"
+        assert "/" not in json_data["filename"]
+        assert mock_storage.upload_file.call_args.kwargs["bucket"] == "audio"
 
     def test_upload_no_file(self, app):
         from dashboard.src.ai import ai

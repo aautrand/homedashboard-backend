@@ -59,7 +59,7 @@ curl -X POST http://localhost:8050/ai/audio/upload \
 ```json
 {
   "status": "success",
-  "filename": "audio/20261013_071502_a1b2c3d4.m4a",
+  "filename": "20261013_071502_a1b2c3d4.m4a",
   "url": "http://.../audio/20261013_071502_a1b2c3d4.m4a",
   "transcription": "Add milk to my todo list.",
   "llm_response": "Added milk to your todo list."
@@ -68,7 +68,7 @@ curl -X POST http://localhost:8050/ai/audio/upload \
 
 The call returns 201 after the whole pipeline has run:
 
-1. The file is stored in MinIO.
+1. The file is stored in the MinIO bucket named `audio`.
 2. It is transcribed.
 3. The agent answers, using its tools.
 4. The exchange is saved to the `voice_queries` table.
