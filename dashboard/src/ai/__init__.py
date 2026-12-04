@@ -10,7 +10,7 @@ from urllib.parse import unquote_plus
 from flask import Blueprint, current_app, jsonify, request
 
 from dashboard.src.prints.printer import get_receipt_printer
-from dashboard.src.storage import get_storage_client
+from dashboard.src.storage import TIMELINE_BUCKET, get_storage_client
 
 from .agents.home_agent import get_home_agent, get_local_timezone
 from .agents.voice_agent import process_voice_query
@@ -131,7 +131,9 @@ def audio_events():
 
     Configure MinIO's notify_webhook with auth_token set to MINIO_EVENT_TOKEN.
     Recordings already in voice_queries are skipped, since MinIO may deliver
-    the same event more than once.
+    the same event more than once. Ambient recordings (TIMELINE_BUCKET) are
+    ignored even if MinIO is configured to send them here: they are not
+    commands and must never reach the agent.
     """
     if not _is_authorized_event():
         return jsonify({"error": "Unauthorized"}), 401
@@ -145,6 +147,10 @@ def audio_events():
         bucket = record["s3"]["bucket"]["name"]
         # Object keys arrive URL-encoded ("audio%2Fclip.wav").
         filename = unquote_plus(record["s3"]["object"]["key"])
+
+        if bucket == TIMELINE_BUCKET:
+            logger.warning(f"Ignoring event for ambient recording {filename}")
+            continue
 
         if voice_queries.is_processed(filename):
             logger.info(f"Skipping already processed recording {filename}")
