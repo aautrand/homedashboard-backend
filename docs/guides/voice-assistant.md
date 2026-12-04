@@ -109,6 +109,8 @@ curl -X POST http://localhost:8050/ai/audio/events \
   call is rejected.
 - A recording that was already answered is skipped, so a repeated notification
   does nothing.
+- Events from the `timeline` bucket are ignored. It is reserved for ambient
+  recordings, which are not commands and never reach the agent.
 
 ## When the reply is printed
 
