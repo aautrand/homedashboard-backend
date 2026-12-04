@@ -650,6 +650,36 @@ class TestAudioEventsEndpoint:
 
         assert response.status_code == 500
 
+    @patch("dashboard.src.ai._run_voice_query")
+    @patch("dashboard.src.ai.VoiceQueryManager")
+    @patch("dashboard.src.ai.get_storage_client")
+    def test_ignores_ambient_recordings_but_processes_the_rest(
+        self, mock_get_storage, mock_vq_cls, mock_run, events_app
+    ):
+        mock_get_storage.return_value.read_file.return_value = b"wav bytes"
+        mock_vq_cls.return_value.is_processed.return_value = False
+        mock_run.return_value = {"transcription": "hi", "llm_response": "hello"}
+        event = {
+            "Records": [
+                {"s3": {"bucket": {"name": bucket}, "object": {"key": key}}}
+                for bucket, key in [
+                    ("timeline", "ambient.m4a"),
+                    ("audio", "command.wav"),
+                ]
+            ]
+        }
+
+        with events_app.test_client() as client:
+            response = client.post("/ai/audio/events", json=event, headers=AUTH)
+
+        assert response.status_code == 200
+        processed = response.get_json()["processed"]
+        assert [p["filename"] for p in processed] == ["command.wav"]
+        mock_get_storage.return_value.read_file.assert_called_once_with(
+            "command.wav", "audio"
+        )
+        mock_run.assert_called_once()
+
     def test_rejects_wrong_token(self, events_app):
         with events_app.test_client() as client:
             response = client.post(
