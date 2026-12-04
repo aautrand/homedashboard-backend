@@ -7,4 +7,3 @@ AUDIO_BUCKET = "audio"
 TIMELINE_BUCKET = "timeline"
 
 __all__ = ["TIMELINE_BUCKET", "AUDIO_BUCKET", "get_storage_client"]
-

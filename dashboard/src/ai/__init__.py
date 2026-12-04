@@ -12,7 +12,6 @@ from flask import Blueprint, current_app, jsonify, request
 from dashboard.src.prints.printer import get_receipt_printer
 from dashboard.src.storage import AUDIO_BUCKET, TIMELINE_BUCKET, get_storage_client
 
-
 from .agents.home_agent import get_home_agent, get_local_timezone
 from .agents.voice_agent import process_voice_query
 from .clients import get_ai_client
