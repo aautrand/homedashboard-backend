@@ -9,7 +9,7 @@ from logging import getLogger
 from flask import Blueprint, jsonify, request
 from flask_sock import Sock
 
-from dashboard.src.storage import get_storage_client
+from dashboard.src.storage import AUDIO_BUCKET, get_storage_client
 
 logger = getLogger(__name__)
 audio = Blueprint("audio", __name__, url_prefix="/audio")
@@ -24,11 +24,13 @@ def _generate_remote_filename(
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     unique_id = uuid.uuid4().hex[:8]
     ext = os.path.splitext(original_filename)[1] if original_filename else fallback_ext
-    return f"audio/{timestamp}_{unique_id}{ext}", ext
+    return f"{timestamp}_{unique_id}{ext}", ext
 
 
 def _upload_to_minio(temp_path: str, remote_filename: str) -> dict:
-    url = get_storage_client("minio").upload_file(temp_path, remote_filename)
+    url = get_storage_client("minio").upload_file(
+        temp_path, remote_filename, bucket=AUDIO_BUCKET
+    )
     logger.info(f"Audio uploaded: {remote_filename}")
     return {"status": "success", "filename": remote_filename, "url": url}
 
@@ -67,7 +69,7 @@ def transcribe_audio():
         return jsonify({"error": "filename is required"}), 400
 
     try:
-        audio_bytes = get_storage_client("minio").read_file(filename, "audio")
+        audio_bytes = get_storage_client("minio").read_file(filename, AUDIO_BUCKET)
 
         from dashboard.src.ai.clients import get_ai_client
 
@@ -98,7 +100,7 @@ def stream_audio():
         return jsonify({"error": "No audio data provided"}), 400
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    remote_filename = f"audio/{timestamp}_{uuid.uuid4().hex[:8]}{ext}"
+    remote_filename = f"{timestamp}_{uuid.uuid4().hex[:8]}{ext}"
 
     temp_file = None
     try:
@@ -169,7 +171,7 @@ def ws_audio(ws):
             return
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        remote_filename = f"audio/{timestamp}_{uuid.uuid4().hex[:8]}{ext}"
+        remote_filename = f"{timestamp}_{uuid.uuid4().hex[:8]}{ext}"
 
         temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=ext)
         for chunk in chunks:

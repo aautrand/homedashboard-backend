@@ -44,7 +44,7 @@ class TestAudioUploadEndpoint:
         assert json_data["status"] == "success"
         assert "filename" in json_data
         assert "url" in json_data
-        assert json_data["filename"].startswith("audio/")
+        assert "/" not in json_data["filename"]
         assert json_data["filename"].endswith(".mp3")
 
     @patch("dashboard.src.audio.get_storage_client")
@@ -136,7 +136,7 @@ class TestAudioUploadEndpoint:
 
     @patch("dashboard.src.audio.get_storage_client")
     def test_upload_audio_filename_format(self, mock_get_storage_client, client):
-        """Test uploaded filename has correct format: audio/YYYYMMDD_HHMMSS_uniqueid.ext"""
+        """Test uploaded filename has correct format: YYYYMMDD_HHMMSS_uniqueid.ext"""
         import re
 
         mock_storage = MagicMock()
@@ -151,7 +151,7 @@ class TestAudioUploadEndpoint:
         )
 
         filename = response.get_json()["filename"]
-        pattern = r"^audio/\d{8}_\d{6}_[a-f0-9]{8}\.mp3$"
+        pattern = r"^\d{8}_\d{6}_[a-f0-9]{8}\.mp3$"
         assert re.match(
             pattern, filename
         ), f"Filename {filename} doesn't match expected pattern"
@@ -173,8 +173,9 @@ class TestAudioUploadEndpoint:
         mock_get_storage_client.assert_called_once_with("minio")
         assert mock_storage.upload_file.called
         call_args = mock_storage.upload_file.call_args
-        assert call_args[0][1].startswith("audio/")
+        assert "/" not in call_args[0][1]
         assert call_args[0][1].endswith(".mp3")
+        assert call_args.kwargs["bucket"] == "audio"
 
     def test_upload_audio_get_method_not_allowed(self, client):
         assert client.get("/audio/upload").status_code == 405
@@ -384,9 +385,10 @@ class TestAudioStreamEndpoint:
         assert response.status_code == 201
         json_data = response.get_json()
         assert json_data["status"] == "success"
-        assert json_data["filename"].startswith("audio/")
+        assert "/" not in json_data["filename"]
         assert json_data["filename"].endswith(".mp3")
         assert "url" in json_data
+        assert mock_storage.upload_file.call_args.kwargs["bucket"] == "audio"
 
     @patch("dashboard.src.audio.get_storage_client")
     def test_stream_audio_ext_without_dot(self, mock_get_storage_client, client):
@@ -540,8 +542,10 @@ class TestWebSocketAudioEndpoint:
         mock_ws.send.assert_called_once()
         response = json.loads(mock_ws.send.call_args[0][0])
         assert response["status"] == "success"
+        assert "/" not in response["filename"]
         assert response["filename"].endswith(".wav")
         assert "url" in response
+        assert mock_storage.upload_file.call_args.kwargs["bucket"] == "audio"
 
     @patch("dashboard.src.audio.get_storage_client")
     def test_ws_audio_config_with_mp3_extension(self, mock_get_storage_client):

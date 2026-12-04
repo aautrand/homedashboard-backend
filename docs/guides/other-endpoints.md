@@ -41,7 +41,8 @@ These store or transcribe audio **without** running the voice assistant. To
 have a recording answered, use
 [`/ai/audio/upload`](voice-assistant.md#send-a-recording) instead.
 
-Files are saved in MinIO as `audio/<timestamp>_<random id>.<ext>`.
+Files are saved in the MinIO bucket named `audio` as
+`<timestamp>_<random id>.<ext>`.
 
 ### Upload a file
 
@@ -50,7 +51,7 @@ curl -X POST http://localhost:8050/audio/upload -F 'file=@clip.m4a'
 ```
 
 ```json
-{"status": "success", "filename": "audio/20261013_071502_a1b2c3d4.m4a", "url": "http://..."}
+{"status": "success", "filename": "20261013_071502_a1b2c3d4.m4a", "url": "http://..."}
 ```
 
 ### Upload a raw stream
@@ -86,8 +87,8 @@ curl -X POST http://localhost:8050/audio/transcribe \
 # {"filename": "clip.m4a", "transcription": "..."}
 ```
 
-`filename` is looked up in the MinIO bucket named `audio`. Needs
-`OPENAI_API_KEY`.
+`filename` is looked up in the `audio` bucket, so the `filename` an upload
+returns can be passed straight in. Needs `OPENAI_API_KEY`.
 
 ## Device events
 

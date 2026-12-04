@@ -10,7 +10,7 @@ from urllib.parse import unquote_plus
 from flask import Blueprint, current_app, jsonify, request
 
 from dashboard.src.prints.printer import get_receipt_printer
-from dashboard.src.storage import TIMELINE_BUCKET, get_storage_client
+from dashboard.src.storage import AUDIO_BUCKET, TIMELINE_BUCKET, get_storage_client
 
 from .agents.home_agent import get_home_agent, get_local_timezone
 from .agents.voice_agent import process_voice_query
@@ -88,7 +88,7 @@ def upload_audio():
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     unique_id = uuid.uuid4().hex[:8]
     ext = os.path.splitext(file.filename)[1] if file.filename else ".m4a"
-    remote_filename = f"audio/{timestamp}_{unique_id}{ext}"
+    remote_filename = f"{timestamp}_{unique_id}{ext}"
 
     temp_file = None
     try:
@@ -96,7 +96,9 @@ def upload_audio():
         file.save(temp_file.name)
         temp_file.close()
 
-        url = get_storage_client("minio").upload_file(temp_file.name, remote_filename)
+        url = get_storage_client("minio").upload_file(
+            temp_file.name, remote_filename, bucket=AUDIO_BUCKET
+        )
 
         with open(temp_file.name, "rb") as audio:
             result = _run_voice_query(audio, remote_filename)
