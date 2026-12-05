@@ -29,6 +29,7 @@ erDiagram
     calendar_events
     voice_queries
     device_events
+    audio_clips
 ```
 
 The tables in the bottom row stand alone.
@@ -145,3 +146,19 @@ recordings that were already processed.
 
 A log of `device_id` + `recorded_at`, written by `POST /data/event`. Lets a
 button or sensor record that something happened.
+
+### `audio_clips`
+
+One row per ambient recording. The audio itself is kept in the MinIO bucket
+named `timeline`. Ambient recordings are not voice commands and never reach
+the home agent.
+
+| Column | Notes |
+|---|---|
+| `clip_id` | UUID made by the phone, unique, so a retried upload cannot be stored twice |
+| `filename` | Object name in the `timeline` bucket |
+| `captured_at` | When the recording started. Clips can arrive late, so order by this and not by `created_at` |
+| `duration_ms` | |
+| `time_approximate` | `captured_at` is an estimate |
+| `status` | `pending`, `processing`, `done` or `failed` |
+| `created_at` | When the server received it |
