@@ -53,6 +53,16 @@ These only store or transcribe. They do not run the agent.
 | WS | `/audio/ws` | Binary chunks over a WebSocket → stored in MinIO once the client stops sending. |
 | POST | `/audio/transcribe` | `{"filename": ...}` → transcription of a stored file. |
 
+## All-day timeline — `/timeline`
+
+Guide: [timeline.md](guides/timeline.md)
+
+Ambient recordings. They never reach the agent and never print.
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/timeline/clips` | Multipart `file`, `clip_id`, `duration`, optional `captured_at` and `time_approximate`. 201 when stored, 200 when that `clip_id` already was. |
+
 ## Calendar and todos — `/calendar`
 
 Guide: [todos-and-calendar.md](guides/todos-and-calendar.md)

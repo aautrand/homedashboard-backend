@@ -69,6 +69,7 @@ dashboard/src/
   quotes/                   /quotes routes and rotation logic
   recipes/                  /recipes routes, Tandoor client
   tasks/                    /tasks: daily receipt and math worksheets
+  timeline/                 /timeline: ambient recordings, never sent to the agent
   weather/                  /weather routes and weather clients
   message_broker/           RabbitMQ client
   storage/                  MinIO client
@@ -77,9 +78,9 @@ alembic/                    database migrations
 tests/                      mirrors dashboard/src
 ```
 
-Ten blueprints are registered in `register_blueprints()`: `weather`,
+Eleven blueprints are registered in `register_blueprints()`: `weather`,
 `calendar`, `tasks`, `ai`, `audio`, `learning`, `prints`, `data`, `quotes`,
-`recipes`. The `learning` blueprint nests eight sub-blueprints under
+`recipes`, `timeline`. The `learning` blueprint nests eight sub-blueprints under
 `/learning`.
 
 ## Layers

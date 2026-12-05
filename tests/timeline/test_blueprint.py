@@ -1,0 +1,227 @@
+import ast
+import io
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+from flask import Flask, request
+
+import dashboard.src.timeline as timeline_module
+from dashboard.src.timeline import timeline
+
+CLIP_ID = "6f1c2a7e-1111-4c1e-9d2b-000000000001"
+
+
+@pytest.fixture
+def mock_db():
+    return MagicMock()
+
+
+@pytest.fixture
+def client(mock_db):
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(timeline)
+
+    @app.before_request
+    def inject_db():
+        request.db = mock_db
+
+    return app.test_client()
+
+
+@pytest.fixture
+def manager():
+    with patch("dashboard.src.timeline.TimelineManager") as manager_cls:
+        instance = manager_cls.return_value
+        instance.get_clip.return_value = None
+        instance.add_clip.side_effect = lambda **kwargs: (
+            SimpleNamespace(clip_id=kwargs["clip_id"], status="pending"),
+            True,
+        )
+        yield instance
+
+
+@pytest.fixture
+def storage():
+    with patch("dashboard.src.timeline.get_storage_client") as get_client:
+        yield get_client.return_value
+
+
+def upload(client, file=(b"audio bytes", "clip.m4a"), **fields):
+    data = {
+        "clip_id": CLIP_ID,
+        "duration": "182.4",
+        "captured_at": "2026-12-04T23:58:00-07:00",
+        **fields,
+    }
+    data = {k: v for k, v in data.items() if v is not None}
+    if file is not None:
+        content, name = file
+        data["file"] = (io.BytesIO(content), name)
+    return client.post("/timeline/clips", data=data, content_type="multipart/form-data")
+
+
+class TestUploadClip:
+    def test_stores_audio_then_row_and_returns_201(self, client, manager, storage):
+        response = upload(client)
+
+        assert response.status_code == 201
+        assert response.get_json() == {"clip_id": CLIP_ID, "status": "pending"}
+
+        local_path, remote_name = storage.upload_file.call_args.args
+        assert remote_name == f"{CLIP_ID}.m4a"
+        assert storage.upload_file.call_args.kwargs["bucket"] == "timeline"
+
+        saved = manager.add_clip.call_args.kwargs
+        assert saved["clip_id"] == uuid.UUID(CLIP_ID)
+        assert saved["filename"] == f"{CLIP_ID}.m4a"
+        assert saved["duration_ms"] == 182400
+        assert saved["time_approximate"] is False
+        assert saved["captured_at"] == datetime(
+            2026, 12, 4, 23, 58, tzinfo=timezone(timedelta(hours=-7))
+        )
+
+    def test_wav_and_upper_case_extension(self, client, manager, storage):
+        response = upload(client, file=(b"audio", "CLIP.WAV"))
+
+        assert response.status_code == 201
+        assert storage.upload_file.call_args.args[1] == f"{CLIP_ID}.wav"
+
+    def test_repeated_clip_returns_200_and_stores_nothing(
+        self, client, manager, storage
+    ):
+        manager.get_clip.return_value = SimpleNamespace(
+            clip_id=uuid.UUID(CLIP_ID), status="done"
+        )
+
+        response = upload(client)
+
+        assert response.status_code == 200
+        assert response.get_json() == {"clip_id": CLIP_ID, "status": "done"}
+        storage.upload_file.assert_not_called()
+        manager.add_clip.assert_not_called()
+
+    def test_simultaneous_copy_that_loses_the_race_returns_200(
+        self, client, manager, storage
+    ):
+        manager.add_clip.side_effect = None
+        manager.add_clip.return_value = (
+            SimpleNamespace(clip_id=uuid.UUID(CLIP_ID), status="pending"),
+            False,
+        )
+
+        response = upload(client)
+
+        assert response.status_code == 200
+        assert response.get_json() == {"clip_id": CLIP_ID, "status": "pending"}
+
+    def test_missing_captured_at_is_estimated_and_marked_approximate(
+        self, client, manager, storage
+    ):
+        before = datetime.now(timezone.utc)
+
+        response = upload(client, captured_at=None, duration="60")
+
+        assert response.status_code == 201
+        saved = manager.add_clip.call_args.kwargs
+        assert saved["time_approximate"] is True
+        expected = before - timedelta(seconds=60)
+        assert abs(saved["captured_at"] - expected) < timedelta(seconds=5)
+
+    def test_time_approximate_can_be_sent(self, client, manager, storage):
+        upload(client, time_approximate="TRUE")
+
+        assert manager.add_clip.call_args.kwargs["time_approximate"] is True
+
+    def test_utc_z_suffix_is_accepted(self, client, manager, storage):
+        response = upload(client, captured_at="2026-12-05T06:58:00Z")
+
+        assert response.status_code == 201
+        assert manager.add_clip.call_args.kwargs["captured_at"] == datetime(
+            2026, 12, 5, 6, 58, tzinfo=timezone.utc
+        )
+
+    @pytest.mark.parametrize(
+        "kwargs, message",
+        [
+            ({"file": None}, "file is required"),
+            ({"file": (b"audio", "clip.mp3")}, "file must be .wav or .m4a"),
+            ({"clip_id": "not-a-uuid"}, "clip_id must be a UUID"),
+            ({"clip_id": None}, "clip_id must be a UUID"),
+            ({"duration": "abc"}, "duration must be a number of seconds"),
+            ({"duration": None}, "duration must be a number of seconds"),
+            ({"duration": "0"}, "more than 0"),
+            ({"duration": "-5"}, "more than 0"),
+            ({"duration": "nan"}, "more than 0"),
+            ({"duration": "90000"}, "at most 24 hours"),
+            ({"captured_at": "yesterday"}, "ISO 8601"),
+            ({"captured_at": "2026-12-04T23:58:00"}, "must include a timezone"),
+            ({"time_approximate": "maybe"}, "true or false"),
+            ({"file": (b"", "clip.m4a")}, "file is empty"),
+        ],
+    )
+    def test_invalid_input_returns_400_and_saves_nothing(
+        self, client, manager, storage, kwargs, message
+    ):
+        response = upload(client, **kwargs)
+
+        assert response.status_code == 400
+        assert message in response.get_json()["error"]
+        manager.add_clip.assert_not_called()
+        storage.upload_file.assert_not_called()
+
+    def test_file_over_the_limit_returns_413(self, client, manager, storage):
+        with patch("dashboard.src.timeline.MAX_UPLOAD_BYTES", 1024):
+            response = upload(client, file=(b"x" * 4096, "clip.m4a"))
+
+        assert response.status_code == 413
+        assert "error" in response.get_json()
+        storage.upload_file.assert_not_called()
+
+    def test_storage_failure_returns_500_and_saves_no_row(
+        self, client, manager, storage
+    ):
+        storage.upload_file.side_effect = Exception("MinIO down")
+
+        response = upload(client)
+
+        assert response.status_code == 500
+        assert response.get_json() == {"error": "Failed to store clip"}
+        manager.add_clip.assert_not_called()
+
+    def test_database_failure_returns_500_and_rolls_back(
+        self, client, manager, storage, mock_db
+    ):
+        manager.add_clip.side_effect = Exception("database down")
+
+        response = upload(client)
+
+        assert response.status_code == 500
+        assert response.get_json() == {"error": "Failed to save clip"}
+        mock_db.rollback.assert_called_once()
+
+    def test_get_is_not_allowed(self, client):
+        assert client.get("/timeline/clips").status_code == 405
+
+
+class TestAmbientAudioStaysAway:
+    def test_timeline_code_never_imports_the_agent_or_printer(self):
+        """Ambient recordings must never reach the home agent or the printer."""
+        package = Path(timeline_module.__file__).parent
+        forbidden = ("dashboard.src.ai", "dashboard.src.prints")
+
+        for path in package.rglob("*.py"):
+            tree = ast.parse(path.read_text())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    names = [node.module or ""]
+                elif isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                else:
+                    continue
+                for name in names:
+                    assert not name.startswith(forbidden), f"{path} imports {name}"

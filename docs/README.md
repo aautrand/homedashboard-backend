@@ -26,6 +26,7 @@ One per feature: what the endpoints do and how to call them.
 
 - [Daily receipt](guides/daily-receipt.md)
 - [Voice assistant](guides/voice-assistant.md)
+- [All-day timeline](guides/timeline.md)
 - [Todos and calendar](guides/todos-and-calendar.md)
 - [Routines, reminders and checklists](guides/routines-reminders-checklists.md)
 - [Flashcards and quizzes](guides/flashcards-and-quizzes.md)
