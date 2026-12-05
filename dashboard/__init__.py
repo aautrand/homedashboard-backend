@@ -51,6 +51,7 @@ def register_blueprints(app):
     from dashboard.src.quotes import quotes
     from dashboard.src.recipes import recipes
     from dashboard.src.tasks import tasks
+    from dashboard.src.timeline import timeline
     from dashboard.src.weather import weather
 
     app.register_blueprint(weather)
@@ -63,6 +64,7 @@ def register_blueprints(app):
     app.register_blueprint(data)
     app.register_blueprint(quotes)
     app.register_blueprint(recipes)
+    app.register_blueprint(timeline)
 
     from dashboard.src.audio import sock
 

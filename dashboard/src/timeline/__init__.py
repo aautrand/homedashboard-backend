@@ -1,0 +1,163 @@
+"""Ambient (all-day) recordings: stored, later transcribed into a timeline.
+
+These recordings are not voice commands. Nothing in this module may call the
+home agent, its tools or the printer.
+"""
+
+import math
+import os
+import tempfile
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from logging import getLogger
+
+from flask import Blueprint, jsonify, request
+from werkzeug.exceptions import RequestEntityTooLarge
+
+from dashboard.src.storage import TIMELINE_BUCKET, get_storage_client
+
+from .timeline_manager import TimelineManager
+
+logger = getLogger(__name__)
+timeline = Blueprint("timeline", __name__, url_prefix="/timeline")
+
+ALLOWED_EXTENSIONS = {".wav", ".m4a"}
+# Matches the transcription service's per-file limit.
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_DURATION_SECONDS = 24 * 60 * 60
+
+
+class InvalidClip(ValueError):
+    """The upload's fields cannot be used; the message says why."""
+
+
+@dataclass
+class ClipUpload:
+    clip_id: uuid.UUID
+    ext: str
+    captured_at: datetime
+    duration_ms: int
+    time_approximate: bool
+
+
+def _parse_bool(raw: str, field: str) -> bool:
+    value = raw.strip().lower()
+    if value not in ("true", "false"):
+        raise InvalidClip(f"{field} must be true or false")
+    return value == "true"
+
+
+def parse_clip_upload(form, file, now: datetime) -> ClipUpload:
+    """Validate the multipart fields of POST /timeline/clips.
+
+    Without captured_at the start is estimated as the time received minus the
+    duration and marked approximate. That estimate is wrong for clips uploaded
+    late, which is why the phone should send captured_at when it can.
+    """
+    if file is None or not file.filename:
+        raise InvalidClip("file is required")
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise InvalidClip("file must be .wav or .m4a")
+
+    try:
+        clip_id = uuid.UUID(form.get("clip_id", ""))
+    except ValueError:
+        raise InvalidClip("clip_id must be a UUID") from None
+
+    try:
+        duration = float(form.get("duration", ""))
+    except ValueError:
+        raise InvalidClip("duration must be a number of seconds") from None
+    if not math.isfinite(duration) or not 0 < duration <= MAX_DURATION_SECONDS:
+        raise InvalidClip("duration must be more than 0 and at most 24 hours")
+
+    time_approximate = _parse_bool(
+        form.get("time_approximate", "false"), "time_approximate"
+    )
+
+    raw_captured_at = form.get("captured_at", "").strip()
+    if raw_captured_at:
+        try:
+            captured_at = datetime.fromisoformat(raw_captured_at)
+        except ValueError:
+            raise InvalidClip("captured_at must be an ISO 8601 time") from None
+        if captured_at.utcoffset() is None:
+            raise InvalidClip("captured_at must include a timezone")
+    else:
+        captured_at = now - timedelta(seconds=duration)
+        time_approximate = True
+
+    return ClipUpload(
+        clip_id=clip_id,
+        ext=ext,
+        captured_at=captured_at,
+        duration_ms=round(duration * 1000),
+        time_approximate=time_approximate,
+    )
+
+
+def _clip_status(clip) -> dict:
+    return {"clip_id": str(clip.clip_id), "status": clip.status}
+
+
+@timeline.route("/clips", methods=["POST"])
+def upload_clip():
+    """Store an ambient recording. Transcription happens later, not here.
+
+    201 when stored, 200 with the current status when this clip_id is already
+    stored. Either way the phone may delete its copy.
+    """
+    request.max_content_length = MAX_UPLOAD_BYTES
+    try:
+        form, file = request.form, request.files.get("file")
+    except RequestEntityTooLarge:
+        return jsonify({"error": "file is larger than 25 MB"}), 413
+
+    try:
+        upload = parse_clip_upload(form, file, datetime.now(timezone.utc))
+    except InvalidClip as e:
+        return jsonify({"error": str(e)}), 400
+
+    manager = TimelineManager(request.db)
+    existing = manager.get_clip(upload.clip_id)
+    if existing is not None:
+        return jsonify(_clip_status(existing)), 200
+
+    filename = f"{upload.clip_id}{upload.ext}"
+    temp_file = None
+    try:
+        temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=upload.ext)
+        file.save(temp_file.name)
+        temp_file.close()
+        if os.path.getsize(temp_file.name) == 0:
+            return jsonify({"error": "file is empty"}), 400
+
+        # The object name comes from clip_id, so a retry overwrites the same
+        # object instead of leaving a second copy behind.
+        get_storage_client("minio").upload_file(
+            temp_file.name, filename, bucket=TIMELINE_BUCKET
+        )
+    except Exception as e:
+        logger.error(f"Failed to store clip {upload.clip_id}: {e}")
+        return jsonify({"error": "Failed to store clip"}), 500
+    finally:
+        if temp_file and os.path.exists(temp_file.name):
+            os.unlink(temp_file.name)
+
+    try:
+        clip, created = manager.add_clip(
+            clip_id=upload.clip_id,
+            filename=filename,
+            captured_at=upload.captured_at,
+            duration_ms=upload.duration_ms,
+            time_approximate=upload.time_approximate,
+        )
+    except Exception as e:
+        request.db.rollback()
+        logger.error(f"Failed to save clip {upload.clip_id}: {e}")
+        return jsonify({"error": "Failed to save clip"}), 500
+
+    logger.info(f"Stored ambient clip {upload.clip_id}")
+    return jsonify(_clip_status(clip)), 201 if created else 200
