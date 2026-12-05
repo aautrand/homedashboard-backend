@@ -9,6 +9,8 @@ Start with the [project README](../README.md) for an overview.
 - [Design notes](design.md) — the reasoning behind the structure and its
   trade-offs.
 - [Data model](data-model.md) — database tables and relationships.
+- [End-to-end encryption](e2e.md) — how the iPhone app's requests are
+  encrypted, with test vectors.
 
 ## Running and changing it
 
