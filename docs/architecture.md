@@ -63,6 +63,7 @@ dashboard/src/
   audio/                    /audio routes and the /audio/ws WebSocket
   calendars/                /calendar routes, CalDAV sync, todos
   data/                     /data device events
+  e2e/                      AES-256-GCM envelopes for the iPhone app (see e2e.md)
   learning/                 /learning: cards, topics, subjects, checklists,
                             routines, reminders, quizzes, quiz prints
   prints/                   /prints routes, receipt building, print delivery
