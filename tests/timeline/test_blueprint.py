@@ -51,6 +51,23 @@ def storage():
         yield get_client.return_value
 
 
+def stored_clip(status="pending", **fields):
+    """A stored clip matching what upload() sends by default.
+
+    captured_at is kept in UTC, as PostgreSQL returns it.
+    """
+    values = {
+        "clip_id": uuid.UUID(CLIP_ID),
+        "filename": f"{CLIP_ID}.m4a",
+        "captured_at": datetime(2026, 12, 5, 6, 58, tzinfo=timezone.utc),
+        "duration_ms": 182400,
+        "time_approximate": False,
+        "status": status,
+        **fields,
+    }
+    return SimpleNamespace(**values)
+
+
 def upload(client, file=(b"audio bytes", "clip.m4a"), **fields):
     data = {
         "clip_id": CLIP_ID,
@@ -94,9 +111,7 @@ class TestUploadClip:
     def test_repeated_clip_returns_200_and_stores_nothing(
         self, client, manager, storage
     ):
-        manager.get_clip.return_value = SimpleNamespace(
-            clip_id=uuid.UUID(CLIP_ID), status="done"
-        )
+        manager.get_clip.return_value = stored_clip(status="done")
 
         response = upload(client)
 
@@ -109,15 +124,62 @@ class TestUploadClip:
         self, client, manager, storage
     ):
         manager.add_clip.side_effect = None
-        manager.add_clip.return_value = (
-            SimpleNamespace(clip_id=uuid.UUID(CLIP_ID), status="pending"),
-            False,
-        )
+        manager.add_clip.return_value = (stored_clip(), False)
 
         response = upload(client)
 
         assert response.status_code == 200
         assert response.get_json() == {"clip_id": CLIP_ID, "status": "pending"}
+
+    @pytest.mark.parametrize(
+        "fields, file, named",
+        [
+            ({"duration": "182.5"}, (b"audio", "clip.m4a"), "duration"),
+            (
+                {"captured_at": "2026-12-04T23:59:00-07:00"},
+                (b"audio", "clip.m4a"),
+                "captured_at",
+            ),
+            ({"time_approximate": "true"}, (b"audio", "clip.m4a"), "time_approximate"),
+            ({}, (b"audio", "clip.wav"), "file"),
+        ],
+    )
+    def test_repeated_clip_with_other_details_returns_409(
+        self, client, manager, storage, fields, file, named
+    ):
+        manager.get_clip.return_value = stored_clip()
+
+        response = upload(client, file=file, **fields)
+
+        assert response.status_code == 409
+        assert named in response.get_json()["error"]
+        storage.upload_file.assert_not_called()
+        manager.add_clip.assert_not_called()
+
+    def test_same_instant_in_another_offset_is_a_retry(self, client, manager, storage):
+        manager.get_clip.return_value = stored_clip()
+
+        response = upload(client, captured_at="2026-12-05T06:58:00.000Z")
+
+        assert response.status_code == 200
+
+    def test_retry_without_captured_at_compares_only_file_and_duration(
+        self, client, manager, storage
+    ):
+        manager.get_clip.return_value = stored_clip(time_approximate=True)
+
+        response = upload(client, captured_at=None)
+
+        assert response.status_code == 200
+
+    def test_race_loser_with_other_details_returns_409(self, client, manager, storage):
+        manager.add_clip.side_effect = None
+        manager.add_clip.return_value = (stored_clip(duration_ms=1000), False)
+
+        response = upload(client)
+
+        assert response.status_code == 409
+        assert "duration" in response.get_json()["error"]
 
     def test_missing_captured_at_is_estimated_and_marked_approximate(
         self, client, manager, storage

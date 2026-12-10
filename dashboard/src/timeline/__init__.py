@@ -39,6 +39,13 @@ class ClipUpload:
     captured_at: datetime
     duration_ms: int
     time_approximate: bool
+    # False when captured_at was estimated from the time received, which
+    # differs on every retry and so cannot be compared with a stored clip.
+    captured_at_sent: bool = True
+
+    @property
+    def filename(self) -> str:
+        return f"{self.clip_id}{self.ext}"
 
 
 def _parse_bool(raw: str, field: str) -> bool:
@@ -78,7 +85,8 @@ def parse_clip_upload(form, file, now: datetime) -> ClipUpload:
     )
 
     raw_captured_at = form.get("captured_at", "").strip()
-    if raw_captured_at:
+    captured_at_sent = bool(raw_captured_at)
+    if captured_at_sent:
         try:
             captured_at = datetime.fromisoformat(raw_captured_at)
         except ValueError:
@@ -95,11 +103,44 @@ def parse_clip_upload(form, file, now: datetime) -> ClipUpload:
         captured_at=captured_at,
         duration_ms=round(duration * 1000),
         time_approximate=time_approximate,
+        captured_at_sent=captured_at_sent,
     )
+
+
+def mismatched_fields(clip, upload: ClipUpload) -> list[str]:
+    """Fields where a repeated upload disagrees with the clip already stored.
+
+    A true retry sends the same details, so any difference means the phone
+    reused a clip_id for another recording.
+    """
+    fields = []
+    if clip.filename != upload.filename:
+        fields.append("file")
+    if clip.duration_ms != upload.duration_ms:
+        fields.append("duration")
+    if upload.captured_at_sent:
+        if clip.captured_at != upload.captured_at:
+            fields.append("captured_at")
+        if clip.time_approximate != upload.time_approximate:
+            fields.append("time_approximate")
+    return fields
 
 
 def _clip_status(clip) -> dict:
     return {"clip_id": str(clip.clip_id), "status": clip.status}
+
+
+def _repeat_response(clip, upload: ClipUpload):
+    """200 for a retry of the stored clip, 409 if the details differ."""
+    fields = mismatched_fields(clip, upload)
+    if fields:
+        return (
+            jsonify(
+                {"error": "clip_id already stored with different " + ", ".join(fields)}
+            ),
+            409,
+        )
+    return jsonify(_clip_status(clip)), 200
 
 
 @timeline.route("/clips", methods=["POST"])
@@ -107,7 +148,8 @@ def upload_clip():
     """Store an ambient recording. Transcription happens later, not here.
 
     201 when stored, 200 with the current status when this clip_id is already
-    stored. Either way the phone may delete its copy.
+    stored. Either way the phone may delete its copy. 409 when the clip_id is
+    stored with different details: the phone reused it for another recording.
     """
     request.max_content_length = MAX_UPLOAD_BYTES
     try:
@@ -123,9 +165,9 @@ def upload_clip():
     manager = TimelineManager(request.db)
     existing = manager.get_clip(upload.clip_id)
     if existing is not None:
-        return jsonify(_clip_status(existing)), 200
+        return _repeat_response(existing, upload)
 
-    filename = f"{upload.clip_id}{upload.ext}"
+    filename = upload.filename
     temp_file = None
     try:
         temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=upload.ext)
@@ -159,5 +201,9 @@ def upload_clip():
         logger.error(f"Failed to save clip {upload.clip_id}: {e}")
         return jsonify({"error": "Failed to save clip"}), 500
 
+    if not created:
+        # A simultaneous copy stored it first.
+        return _repeat_response(clip, upload)
+
     logger.info(f"Stored ambient clip {upload.clip_id}")
-    return jsonify(_clip_status(clip)), 201 if created else 200
+    return jsonify(_clip_status(clip)), 201
