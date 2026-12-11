@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -13,6 +13,7 @@ from dashboard.src.timeline.timeline_manager import (
     PROCESSING_TIMEOUT,
     RETRY_DELAYS,
     TimelineManager,
+    local_date,
 )
 
 CLIP_ID = uuid.UUID("6f1c2a7e-1111-4c1e-9d2b-000000000001")
@@ -212,3 +213,83 @@ class TestRecoverStale:
 
     def test_timeout_outlasts_one_transcription(self):
         assert PROCESSING_TIMEOUT > timedelta(seconds=120)
+
+
+# --- Day view ---------------------------------------------------------------
+
+
+def day_clip(id, captured_at, offset_minutes):
+    return AudioClip(
+        id=id,
+        clip_id=uuid.uuid4(),
+        filename="x.m4a",
+        captured_at=captured_at,
+        captured_offset_minutes=offset_minutes,
+        duration_ms=1000,
+    )
+
+
+class TestLocalDate:
+    def test_uses_the_offset_the_clip_was_sent_with(self):
+        # 06:58 UTC on the 5th is 23:58 on the 4th at -07:00.
+        clip = day_clip(1, datetime(2026, 12, 5, 6, 58, tzinfo=timezone.utc), -420)
+        assert local_date(clip) == date(2026, 12, 4)
+
+    def test_positive_offset_moves_to_the_next_day(self):
+        clip = day_clip(1, datetime(2026, 12, 4, 23, 30, tzinfo=timezone.utc), 60)
+        assert local_date(clip) == date(2026, 12, 5)
+
+    def test_utc_clip(self):
+        clip = day_clip(1, datetime(2026, 12, 4, 0, 0, tzinfo=timezone.utc), 0)
+        assert local_date(clip) == date(2026, 12, 4)
+
+
+class TestClipsForDay:
+    def _db(self, clips, segments=()):
+        db = MagicMock()
+        db.execute.return_value.scalars.return_value.all.side_effect = [
+            clips,
+            list(segments),
+        ]
+        return db
+
+    def test_keeps_only_clips_on_that_local_date(self):
+        on_day = day_clip(1, datetime(2026, 12, 5, 6, 58, tzinfo=timezone.utc), -420)
+        # In the UTC window but the 5th locally.
+        next_day = day_clip(2, datetime(2026, 12, 5, 7, 1, tzinfo=timezone.utc), -420)
+        db = self._db([on_day, next_day])
+
+        result = TimelineManager(db).clips_for_day(date(2026, 12, 4))
+
+        assert [clip for clip, _ in result] == [on_day]
+
+    def test_attaches_each_clips_segments(self):
+        first = day_clip(1, datetime(2026, 12, 4, 15, 0, tzinfo=timezone.utc), -420)
+        second = day_clip(2, datetime(2026, 12, 4, 16, 0, tzinfo=timezone.utc), -420)
+        segment = TimelineSegment(id=9, audio_clip_id=2, start_ms=0, end_ms=1000)
+        db = self._db([first, second], [segment])
+
+        result = TimelineManager(db).clips_for_day(date(2026, 12, 4))
+
+        assert result == [(first, []), (second, [segment])]
+
+    def test_no_clips_skips_the_segment_query(self):
+        db = self._db([])
+
+        assert TimelineManager(db).clips_for_day(date(2026, 12, 4)) == []
+        assert db.execute.call_count == 1
+
+    def test_window_covers_every_offset_and_orders_by_recorded_time(self):
+        db = self._db([])
+
+        TimelineManager(db).clips_for_day(date(2026, 12, 4))
+
+        sql = str(
+            db.execute.call_args.args[0].compile(
+                dialect=postgresql.dialect(),
+                compile_kwargs={"literal_binds": True},
+            )
+        )
+        assert "audio_clips.captured_at >= '2026-12-03 10:00:00+00:00'" in sql
+        assert "audio_clips.captured_at < '2026-12-05 12:00:00+00:00'" in sql
+        assert "ORDER BY audio_clips.captured_at" in sql

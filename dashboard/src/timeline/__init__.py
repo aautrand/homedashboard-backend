@@ -10,7 +10,7 @@ import os
 import tempfile
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from logging import getLogger
 from zoneinfo import ZoneInfo
 
@@ -137,6 +137,66 @@ def mismatched_fields(clip, upload: ClipUpload) -> list[str]:
         if clip.time_approximate != upload.time_approximate:
             fields.append("time_approximate")
     return fields
+
+
+def parse_day(raw) -> date:
+    """The ?day= query parameter, strictly YYYY-MM-DD."""
+    try:
+        return datetime.strptime(raw or "", "%Y-%m-%d").date()
+    except ValueError:
+        raise InvalidClip("day must be a date as YYYY-MM-DD") from None
+
+
+def _seconds(ms: int) -> float:
+    return round(ms / 1000, 3)
+
+
+def _clip_view(clip, segments) -> dict:
+    """One clip as the day view returns it.
+
+    Times are given in the offset the clip was sent with, so the app shows
+    the time the phone showed when recording.
+    """
+    zone = timezone(timedelta(minutes=clip.captured_offset_minutes or 0))
+    captured_at = clip.captured_at.astimezone(zone)
+    return {
+        "clip_id": str(clip.clip_id),
+        "status": clip.status,
+        "captured_at": captured_at.isoformat(),
+        "duration": _seconds(clip.duration_ms),
+        "time_approximate": clip.time_approximate,
+        # A pending clip may carry the reason for its last retry; only a
+        # failed one is reported as an error.
+        "error": clip.last_error if clip.status == "failed" else None,
+        "segments": [
+            {
+                "start": _seconds(segment.start_ms),
+                "end": _seconds(segment.end_ms),
+                "started_at": (
+                    captured_at + timedelta(milliseconds=segment.start_ms)
+                ).isoformat(),
+                "text": segment.text,
+            }
+            for segment in segments
+        ],
+    }
+
+
+@timeline.route("", methods=["GET"])
+def get_day():
+    """The recordings made on one local date, oldest first, with their text."""
+    try:
+        day = parse_day(request.args.get("day"))
+    except InvalidClip as e:
+        return jsonify({"error": str(e)}), 400
+
+    clips = TimelineManager(request.db).clips_for_day(day)
+    return jsonify(
+        {
+            "day": day.isoformat(),
+            "clips": [_clip_view(clip, segments) for clip, segments in clips],
+        }
+    )
 
 
 def _clip_status(clip) -> dict:
