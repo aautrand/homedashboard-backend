@@ -428,3 +428,73 @@ class TestGetDay:
         assert response.status_code == 400
         assert "YYYY-MM-DD" in response.get_json()["error"]
         manager.clips_for_day.assert_not_called()
+
+
+class TestGetClipAudio:
+    AUDIO = b"0123456789" * 10
+    URL = f"/timeline/clips/{CLIP_ID}/audio"
+
+    @pytest.fixture
+    def stored(self, manager, storage):
+        manager.get_clip.return_value = stored_clip()
+        storage.read_file.return_value = self.AUDIO
+        return manager
+
+    def test_returns_the_audio(self, client, stored, storage):
+        response = client.get(self.URL)
+
+        assert response.status_code == 200
+        assert response.data == self.AUDIO
+        assert response.mimetype == "audio/mp4"
+        assert response.headers["Accept-Ranges"] == "bytes"
+        assert response.headers["ETag"] == f'"{CLIP_ID}"'
+        assert "private" in response.headers["Cache-Control"]
+        storage.read_file.assert_called_once_with(f"{CLIP_ID}.m4a", "timeline")
+
+    def test_wav_type(self, client, stored):
+        stored.get_clip.return_value = stored_clip(filename=f"{CLIP_ID}.wav")
+
+        assert client.get(self.URL).mimetype == "audio/wav"
+
+    def test_range_request_returns_part(self, client, stored):
+        response = client.get(self.URL, headers={"Range": "bytes=10-19"})
+
+        assert response.status_code == 206
+        assert response.data == self.AUDIO[10:20]
+        assert response.headers["Content-Range"] == f"bytes 10-19/{len(self.AUDIO)}"
+
+    def test_matching_etag_is_304(self, client, stored):
+        response = client.get(self.URL, headers={"If-None-Match": f'"{CLIP_ID}"'})
+
+        assert response.status_code == 304
+
+    def test_unknown_clip_is_404(self, client, manager, storage):
+        response = client.get(self.URL)
+
+        assert response.status_code == 404
+        assert response.get_json() == {"error": "Clip not found"}
+        storage.read_file.assert_not_called()
+
+    def test_invalid_id_is_404(self, client, manager):
+        response = client.get("/timeline/clips/not-a-uuid/audio")
+
+        assert response.status_code == 404
+        manager.get_clip.assert_not_called()
+
+    def test_missing_object_is_404(self, client, stored, storage):
+        error = Exception("gone")
+        error.code = "NoSuchKey"
+        storage.read_file.side_effect = error
+
+        response = client.get(self.URL)
+
+        assert response.status_code == 404
+        assert response.get_json() == {"error": "Audio not found"}
+
+    def test_storage_failure_is_500_without_details(self, client, stored, storage):
+        storage.read_file.side_effect = Exception("connection refused to minio")
+
+        response = client.get(self.URL)
+
+        assert response.status_code == 500
+        assert response.get_json() == {"error": "Failed to read audio"}

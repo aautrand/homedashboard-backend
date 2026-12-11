@@ -93,3 +93,25 @@ curl 'http://localhost:8050/timeline?day=2026-12-04'
   one segment covering all of it.
 - A missing or malformed `day` returns 400. A day with no recordings returns
   `"clips": []`.
+
+## Play a recording
+
+```bash
+curl -o clip.m4a \
+  http://localhost:8050/timeline/clips/6f1c2a7e-1111-4c1e-9d2b-000000000001/audio
+```
+
+Returns the audio as it was uploaded: `audio/mp4` for `.m4a`, `audio/wav` for
+`.wav`. Use the `clip_id` from the day view.
+
+| Response | Meaning |
+|---|---|
+| 200 | The whole file |
+| 206 | Part of it, for a `Range: bytes=...` request. Browser audio players (Safari in particular) use these to seek |
+| 304 | `If-None-Match` matched. The file never changes for a `clip_id`, which is its `ETag` |
+| 404 | No clip with that `clip_id`, or its audio is missing from storage |
+| 500 | Storage could not be read. Try again later |
+
+- The audio is available whatever the clip's `status`, including `failed`.
+- Responses are marked `Cache-Control: private, no-cache`: a browser may keep a
+  copy but checks it first, and shared caches never store it.
