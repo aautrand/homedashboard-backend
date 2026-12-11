@@ -6,6 +6,27 @@ DEFAULT_MODEL = "gpt-4o-transcribe"
 
 DEFAULT_TIMEOUT = 120
 
+# OpenAI refused the file itself (too long, unsupported or corrupt format):
+# sending the same file again gives the same answer.
+REJECTED_STATUSES = {400, 413, 415, 422}
+
+
+class TranscriptionFailed(Exception):
+    """Transcription did not succeed.
+
+    Args:
+        status_code: OpenAI's HTTP status, or None if OpenAI was not reached.
+    """
+
+    def __init__(self, message: str, status_code: int = None):
+        super().__init__(message)
+        self.status_code = status_code
+
+    @property
+    def file_rejected(self) -> bool:
+        """Whether retrying the same file is pointless."""
+        return self.status_code in REJECTED_STATUSES
+
 
 class OpenAITranscriptionClient:
     """Speech-to-text backed by OpenAI's audio transcription REST API.
@@ -49,11 +70,12 @@ class OpenAITranscriptionClient:
         except requests.HTTPError as e:
             # OpenAI returns the reason in the body; the status line alone
             # does not distinguish a bad key from an unsupported format.
-            raise Exception(
+            raise TranscriptionFailed(
                 f"OpenAI transcription failed ({e.response.status_code}): "
-                f"{e.response.text}"
+                f"{e.response.text}",
+                status_code=e.response.status_code,
             ) from e
         except requests.RequestException as e:
-            raise Exception(f"Failed to reach OpenAI: {e}") from e
+            raise TranscriptionFailed(f"Failed to reach OpenAI: {e}") from e
 
         return response.json().get("text", "").strip()

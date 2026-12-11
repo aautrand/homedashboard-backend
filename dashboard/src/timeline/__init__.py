@@ -20,6 +20,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from dashboard.src.storage import TIMELINE_BUCKET, get_storage_client
 
 from .timeline_manager import TimelineManager
+from .worker import wake_timeline_worker
 
 logger = getLogger(__name__)
 timeline = Blueprint("timeline", __name__, url_prefix="/timeline")
@@ -220,5 +221,6 @@ def upload_clip():
         # A simultaneous copy stored it first.
         return _repeat_response(clip, upload)
 
+    wake_timeline_worker(current_app)
     logger.info(f"Stored ambient clip {upload.clip_id}")
     return jsonify(_clip_status(clip)), 201

@@ -45,6 +45,11 @@ def setup_config(app):
     app.config["E2E_KEYS"] = _read_e2e_keys(os.getenv("E2E_KEYS", ""))
     # Background thread for POST /ai/commands; on unless set to false/0/off/no.
     app.config["COMMAND_WORKER_ENABLED"] = _env_flag("COMMAND_WORKER_ENABLED", True)
+    # Background thread that transcribes timeline clips, and its model.
+    app.config["TIMELINE_WORKER_ENABLED"] = _env_flag("TIMELINE_WORKER_ENABLED", True)
+    app.config["TIMELINE_STT_MODEL"] = os.getenv(
+        "TIMELINE_STT_MODEL", openai_transcription_client.DEFAULT_MODEL
+    )
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -142,5 +147,9 @@ def create_app():
     from dashboard.src.ai.command_worker import start_command_worker
 
     start_command_worker(app)
+
+    from dashboard.src.timeline.worker import start_timeline_worker
+
+    start_timeline_worker(app)
 
     return app

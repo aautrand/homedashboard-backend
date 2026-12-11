@@ -325,3 +325,20 @@ class TestAmbientAudioStaysAway:
                     continue
                 for name in names:
                     assert not name.startswith(forbidden), f"{path} imports {name}"
+
+
+class TestWakesTheWorker:
+    @pytest.fixture
+    def wake(self):
+        with patch("dashboard.src.timeline.wake_timeline_worker") as wake:
+            yield wake
+
+    def test_new_clip_wakes_the_worker(self, client, manager, storage, wake):
+        assert upload(client).status_code == 201
+        wake.assert_called_once()
+
+    def test_repeated_clip_does_not(self, client, manager, storage, wake):
+        manager.get_clip.return_value = stored_clip(status="done")
+
+        assert upload(client).status_code == 200
+        wake.assert_not_called()
