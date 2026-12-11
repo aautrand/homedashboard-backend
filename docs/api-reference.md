@@ -68,6 +68,7 @@ rejects (too long, bad format) fails at once.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/timeline?day=YYYY-MM-DD` | The recordings made on that local date, oldest first, each with `status`, `captured_at` in its own offset, `duration` in seconds, `error` (only when failed) and its transcript `segments`. 400 for a missing or malformed `day`. |
+| GET | `/timeline/clips/<clip_id>/audio` | The recording's audio (`audio/mp4` for `.m4a`, `audio/wav` for `.wav`). Supports `Range` (206) and `If-None-Match` (304). 404 for an unknown clip or missing audio. |
 | POST | `/timeline/clips` | Multipart `file`, `clip_id`, `duration`, optional `captured_at` and `time_approximate`. 201 when stored, 200 when that `clip_id` already was, 409 when it was stored with different details. |
 
 ## Calendar and todos — `/calendar`

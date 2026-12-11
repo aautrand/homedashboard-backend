@@ -5,6 +5,7 @@ voice commands (those are a double tap, sent to /ai). Nothing in this module
 may call the home agent, its tools or the printer.
 """
 
+import io
 import math
 import os
 import tempfile
@@ -14,7 +15,7 @@ from datetime import date, datetime, timedelta, timezone
 from logging import getLogger
 from zoneinfo import ZoneInfo
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, request, send_file
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from dashboard.src.storage import TIMELINE_BUCKET, get_storage_client
@@ -26,6 +27,7 @@ logger = getLogger(__name__)
 timeline = Blueprint("timeline", __name__, url_prefix="/timeline")
 
 ALLOWED_EXTENSIONS = {".wav", ".m4a"}
+AUDIO_TYPES = {".m4a": "audio/mp4", ".wav": "audio/wav"}
 # Matches the transcription service's per-file limit.
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_DURATION_SECONDS = 24 * 60 * 60
@@ -197,6 +199,46 @@ def get_day():
             "clips": [_clip_view(clip, segments) for clip, segments in clips],
         }
     )
+
+
+@timeline.route("/clips/<clip_id>/audio", methods=["GET"])
+def get_clip_audio(clip_id):
+    """The recording's audio, for playback.
+
+    Supports Range requests (Safari's audio player needs them). The file never
+    changes for a clip_id, so the clip_id is its ETag.
+    """
+    try:
+        clip_uuid = uuid.UUID(clip_id)
+    except ValueError:
+        return jsonify({"error": "Clip not found"}), 404
+
+    clip = TimelineManager(request.db).get_clip(clip_uuid)
+    if clip is None:
+        return jsonify({"error": "Clip not found"}), 404
+
+    try:
+        audio = get_storage_client("minio").read_file(clip.filename, TIMELINE_BUCKET)
+    except Exception as e:
+        if getattr(e, "code", None) == "NoSuchKey":
+            logger.error(f"Audio missing for clip {clip.clip_id}")
+            return jsonify({"error": "Audio not found"}), 404
+        logger.error(f"Failed to read audio for clip {clip.clip_id}: {e}")
+        return jsonify({"error": "Failed to read audio"}), 500
+
+    ext = os.path.splitext(clip.filename)[1].lower()
+    response = send_file(
+        io.BytesIO(audio),
+        mimetype=AUDIO_TYPES.get(ext, "application/octet-stream"),
+        download_name=clip.filename,
+        conditional=True,
+        etag=str(clip.clip_id),
+    )
+    # Private recordings: browsers may keep them, shared caches may not.
+    response.cache_control.private = True
+    # Werkzeug only adds this to range responses; say it on every one.
+    response.headers.setdefault("Accept-Ranges", "bytes")
+    return response
 
 
 def _clip_status(clip) -> dict:
