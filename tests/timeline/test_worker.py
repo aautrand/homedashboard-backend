@@ -228,7 +228,7 @@ class TestStart:
         app.config.update(
             TIMELINE_WORKER_ENABLED=True,
             OPENAI_API_KEY="k",
-            TIMELINE_STT_MODEL="gpt-4o-transcribe",
+            TIMELINE_STT_MODEL="gpt-transcribe",
         )
 
         worker = start_timeline_worker(app)
