@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import and_, delete, or_, select, update
@@ -16,6 +16,15 @@ RETRY_DELAYS = (timedelta(minutes=1), timedelta(minutes=10))
 # "processing" after this was cut off by a restart.
 PROCESSING_TIMEOUT = timedelta(minutes=10)
 INTERRUPTED_ERROR = "Transcription kept being interrupted"
+# The widest UTC offsets in use. A local day covers these UTC hours at most.
+EARLIEST_OFFSET = timedelta(hours=-12)
+LATEST_OFFSET = timedelta(hours=14)
+
+
+def local_date(clip: AudioClip) -> date:
+    """The date the clip was recorded on, in the offset it was sent with."""
+    offset = timedelta(minutes=clip.captured_offset_minutes or 0)
+    return (clip.captured_at.astimezone(timezone.utc) + offset).date()
 
 
 class TimelineManager:
@@ -66,6 +75,44 @@ class TimelineManager:
         created = self.db.execute(stmt).scalar_one_or_none() is not None
         self.db.commit()
         return self.get_clip(clip_id), created
+
+    def clips_for_day(self, day: date) -> list[tuple[AudioClip, list[TimelineSegment]]]:
+        """The clips recorded on a local date, each with its segments.
+
+        A clip belongs to the day it was recorded on in its own offset, not the
+        server's, so a trip across time zones still files each clip under the
+        date the phone showed. Ordered by recorded time, never upload time.
+        """
+        midnight = datetime.combine(day, time(), tzinfo=timezone.utc)
+        # Every UTC moment that is on this date in some offset; the exact
+        # match is done per clip below.
+        window_start = midnight - LATEST_OFFSET
+        window_end = midnight + timedelta(days=1) - EARLIEST_OFFSET
+        stmt = (
+            select(AudioClip)
+            .where(
+                AudioClip.captured_at >= window_start,
+                AudioClip.captured_at < window_end,
+            )
+            .order_by(AudioClip.captured_at, AudioClip.id)
+        )
+        clips = [
+            clip
+            for clip in self.db.execute(stmt).scalars().all()
+            if local_date(clip) == day
+        ]
+        if not clips:
+            return []
+
+        segments = {clip.id: [] for clip in clips}
+        stmt = (
+            select(TimelineSegment)
+            .where(TimelineSegment.audio_clip_id.in_(list(segments)))
+            .order_by(TimelineSegment.start_ms, TimelineSegment.id)
+        )
+        for segment in self.db.execute(stmt).scalars().all():
+            segments[segment.audio_clip_id].append(segment)
+        return [(clip, segments[clip.id]) for clip in clips]
 
     # --- Transcription worker -------------------------------------------
     # Each step commits, so the app sees every state as it happens and no

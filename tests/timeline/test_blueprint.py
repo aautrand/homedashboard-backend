@@ -342,3 +342,89 @@ class TestWakesTheWorker:
 
         assert upload(client).status_code == 200
         wake.assert_not_called()
+
+
+class TestGetDay:
+    def _clip(self, status="done", last_error=None, **fields):
+        return stored_clip(
+            status=status,
+            id=1,
+            captured_offset_minutes=-420,
+            last_error=last_error,
+            **fields,
+        )
+
+    def _segment(self, text="hello", start_ms=0, end_ms=182400):
+        return SimpleNamespace(start_ms=start_ms, end_ms=end_ms, text=text)
+
+    def test_returns_the_days_clips_in_their_own_offset(self, client, manager):
+        manager.clips_for_day.return_value = [(self._clip(), [self._segment()])]
+
+        response = client.get("/timeline?day=2026-12-04")
+
+        assert response.status_code == 200
+        assert response.get_json() == {
+            "day": "2026-12-04",
+            "clips": [
+                {
+                    "clip_id": CLIP_ID,
+                    "status": "done",
+                    "captured_at": "2026-12-04T23:58:00-07:00",
+                    "duration": 182.4,
+                    "time_approximate": False,
+                    "error": None,
+                    "segments": [
+                        {
+                            "start": 0.0,
+                            "end": 182.4,
+                            "started_at": "2026-12-04T23:58:00-07:00",
+                            "text": "hello",
+                        }
+                    ],
+                }
+            ],
+        }
+        manager.clips_for_day.assert_called_once_with(datetime(2026, 12, 4).date())
+
+    def test_segment_start_is_added_to_the_clip_start(self, client, manager):
+        segment = self._segment(start_ms=61500, end_ms=90000)
+        manager.clips_for_day.return_value = [(self._clip(), [segment])]
+
+        clip = client.get("/timeline?day=2026-12-04").get_json()["clips"][0]
+
+        assert clip["segments"][0]["start"] == 61.5
+        assert clip["segments"][0]["started_at"] == "2026-12-04T23:59:01.500000-07:00"
+
+    def test_failed_clip_reports_its_error(self, client, manager):
+        clip = self._clip(status="failed", last_error="Recording was rejected")
+        manager.clips_for_day.return_value = [(clip, [])]
+
+        clip = client.get("/timeline?day=2026-12-04").get_json()["clips"][0]
+
+        assert clip["error"] == "Recording was rejected"
+        assert clip["segments"] == []
+
+    def test_pending_retry_hides_the_last_error(self, client, manager):
+        clip = self._clip(status="pending", last_error="Transcription failed")
+        manager.clips_for_day.return_value = [(clip, [])]
+
+        clip = client.get("/timeline?day=2026-12-04").get_json()["clips"][0]
+
+        assert clip["error"] is None
+
+    def test_empty_day(self, client, manager):
+        manager.clips_for_day.return_value = []
+
+        response = client.get("/timeline?day=2026-12-04")
+
+        assert response.get_json() == {"day": "2026-12-04", "clips": []}
+
+    @pytest.mark.parametrize(
+        "query", ["", "?day=", "?day=2026-13-01", "?day=20261204", "?day=12/04/2026"]
+    )
+    def test_missing_or_bad_day_is_400(self, client, manager, query):
+        response = client.get(f"/timeline{query}")
+
+        assert response.status_code == 400
+        assert "YYYY-MM-DD" in response.get_json()["error"]
+        manager.clips_for_day.assert_not_called()

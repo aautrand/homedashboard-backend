@@ -1,14 +1,11 @@
-# All-day timeline
+# Timeline
 
-Ambient audio, meaning whatever is said around you during the day, is stored
-here and will be transcribed into a timeline you can read and play back.
+Recordings started and stopped with the pendant's single tap are stored here,
+transcribed in the background, and read back one day at a time.
 
-These recordings are **not** voice commands. They never reach the home agent,
-never call a tool and never print. Button-press commands keep using
-[`POST /ai/audio/upload`](voice-assistant.md#send-a-recording).
-
-So far the backend stores recordings. Transcription and reading a day back are
-still to come.
+These recordings are **not** voice commands (a double tap, sent to
+[`POST /ai/commands`](voice-assistant.md)). They never reach the home agent,
+never call a tool and never print.
 
 ## Upload a recording
 
@@ -47,4 +44,52 @@ curl -X POST http://localhost:8050/timeline/clips \
 - Without `captured_at`, the start is estimated as the time received minus
   `duration` and marked approximate. That estimate is wrong for recordings
   uploaded late, so send `captured_at` whenever the device knows it.
-- New recordings have the status `pending`.
+- New recordings have the status `pending`. A background thread transcribes them
+  into one segment each: `pending` → `processing` → `done`. A temporary failure
+  goes back to `pending` and retries after 1 minute, then 10 minutes; after 3
+  attempts the recording is `failed`. A file the transcription service rejects
+  (too long, bad format) fails at once.
+
+## Read a day
+
+```bash
+curl 'http://localhost:8050/timeline?day=2026-12-04'
+```
+
+```json
+{
+  "day": "2026-12-04",
+  "clips": [
+    {
+      "clip_id": "6f1c2a7e-1111-4c1e-9d2b-000000000001",
+      "status": "done",
+      "captured_at": "2026-12-04T14:05:00-07:00",
+      "duration": 182.4,
+      "time_approximate": false,
+      "error": null,
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 182.4,
+          "started_at": "2026-12-04T14:05:00-07:00",
+          "text": "..."
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `day` is a local date, `YYYY-MM-DD`. A recording belongs to the date it was
+  made on in the offset its `captured_at` was sent with, so recordings made
+  while travelling stay on the date the phone showed.
+- Recordings are ordered by when they were recorded, not when they arrived.
+- `captured_at` and `started_at` are given in that same offset.
+- `duration`, `start` and `end` are seconds, to 3 decimals. `start` and `end`
+  are relative to the start of the recording.
+- `error` is a short reason when `status` is `failed`, otherwise `null`.
+- `segments` is empty until the recording is transcribed. A recording with no
+  speech has one segment with empty `text`. Today each recording has exactly
+  one segment covering all of it.
+- A missing or malformed `day` returns 400. A day with no recordings returns
+  `"clips": []`.
