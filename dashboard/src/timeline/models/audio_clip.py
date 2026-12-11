@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Optional
 
 from sqlalchemy import (
     Boolean,
@@ -38,12 +39,31 @@ class AudioClip(Base):
     captured_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
+    # The UTC offset captured_at was sent with. PostgreSQL keeps only the
+    # moment, and the timeline needs the local day it was recorded on.
+    captured_offset_minutes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     time_approximate: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
     status: Mapped[str] = mapped_column(
         Text, nullable=False, default="pending", server_default="pending"
+    )
+    # Transcription bookkeeping, used by the worker.
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    # Short, readable reason shown in the app; never a key or transcript text.
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # When the current attempt started, to find attempts a restart cut off.
+    processing_started_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Earliest time the next attempt may start, after a failure.
+    retry_after: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

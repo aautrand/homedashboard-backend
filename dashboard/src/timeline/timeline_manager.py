@@ -29,6 +29,7 @@ class TimelineManager:
         captured_at: datetime,
         duration_ms: int,
         time_approximate: bool,
+        captured_offset_minutes: int,
     ) -> tuple[AudioClip, bool]:
         """Save a clip unless one with this clip_id already exists, and commit.
 
@@ -48,6 +49,7 @@ class TimelineManager:
                 captured_at=captured_at,
                 duration_ms=duration_ms,
                 time_approximate=time_approximate,
+                captured_offset_minutes=captured_offset_minutes,
             )
             .on_conflict_do_nothing(index_elements=[AudioClip.clip_id])
             .returning(AudioClip.id)

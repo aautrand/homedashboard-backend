@@ -13,7 +13,9 @@ def get_ai_client(source: str = "claude"):
             "ollama" (local text generation).
     """
     if source == "openai":
-        from .openai_transcription_client import OpenAITranscriptionClient
+        from dashboard.src.speech.openai_transcription_client import (
+            OpenAITranscriptionClient,
+        )
 
         return OpenAITranscriptionClient(
             api_key=current_app.config["OPENAI_API_KEY"],

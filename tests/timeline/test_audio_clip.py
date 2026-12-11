@@ -22,3 +22,12 @@ class TestAudioClipTable:
         ddl = str(CreateTable(TABLE).compile(dialect=postgresql.dialect()))
 
         assert "status IN ('pending', 'processing', 'done', 'failed')" in ddl
+
+    def test_new_clips_have_no_attempts_or_error(self):
+        assert TABLE.c.attempts.default.arg == 0
+        assert TABLE.c.last_error.nullable is True
+        assert TABLE.c.retry_after.nullable is True
+        assert TABLE.c.processing_started_at.type.timezone is True
+
+    def test_offset_is_required(self):
+        assert TABLE.c.captured_offset_minutes.nullable is False
