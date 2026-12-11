@@ -8,7 +8,7 @@ physical or scheduled lives outside it.
 ```mermaid
 flowchart TB
     subgraph callers[Callers]
-        pi[Raspberry Pi recorder]
+        phone[iPhone app + pendant]
         sched[Scheduler]
         ui[Dashboard UI / scripts]
         minioevt[MinIO bucket notifications]
@@ -25,7 +25,9 @@ flowchart TB
         managers --> clients
     end
 
-    callers -- HTTP / WebSocket --> routes
+    phone -- Cloudflare tunnel --> e2e[POST /e2e]
+    e2e --> routes
+    sched & ui & minioevt -- HTTP / WebSocket --> routes
 
     managers --> pg[(PostgreSQL)]
     clients --> mq[(RabbitMQ)]
@@ -43,7 +45,7 @@ flowchart TB
 
 | Outside piece | Role | Talks to the backend via |
 |---|---|---|
-| Raspberry Pi recorder | Records voice requests | `POST /ai/audio/upload`, or uploads to MinIO |
+| iPhone app + pendant | Single tap records a timeline clip, double tap a voice command | `POST /e2e` through a Cloudflare tunnel that passes only that path; inside the envelope `POST /timeline/clips`, `POST /ai/commands` and `GET /ai/commands/<id>`. See [e2e.md](e2e.md) |
 | Scheduler | Triggers the morning print and event notifications | `GET /tasks/print`, `POST /calendar/events/notify-upcoming` |
 | Printer service | Consumes print jobs and drives the printer | RabbitMQ queues `text_print`, `stream_print`, `image_print` |
 | MinIO | Stores recordings and rendered images; can notify on new objects | `POST /ai/audio/events` webhook |
@@ -63,14 +65,18 @@ dashboard/src/
   audio/                    /audio routes and the /audio/ws WebSocket
   calendars/                /calendar routes, CalDAV sync, todos
   data/                     /data device events
-  e2e/                      AES-256-GCM envelopes for the iPhone app (see e2e.md)
+  e2e/                      POST /e2e: the iPhone app's AES-256-GCM envelopes,
+                            replay log, and the Cloudflare tunnel guard (see e2e.md)
   learning/                 /learning: cards, topics, subjects, checklists,
                             routines, reminders, quizzes, quiz prints
   prints/                   /prints routes, receipt building, print delivery
   quotes/                   /quotes routes and rotation logic
   recipes/                  /recipes routes, Tandoor client
   tasks/                    /tasks: daily receipt and math worksheets
-  timeline/                 /timeline: ambient recordings, never sent to the agent
+  speech/                   OpenAI speech-to-text client, shared by /ai and /timeline
+  timeline/                 /timeline: button recordings, their transcription
+                            worker, day view and audio playback; never sent to
+                            the agent
   weather/                  /weather routes and weather clients
   message_broker/           RabbitMQ client
   storage/                  MinIO client
@@ -124,6 +130,15 @@ flowchart LR
    the app does not start.**
 4. `configure_db` installs the per-request session hooks.
 5. `register_blueprints` registers routes and the WebSocket.
+6. `start_command_worker` starts the thread that runs voice commands queued by
+   `POST /ai/commands` (off with `COMMAND_WORKER_ENABLED=false`).
+7. `start_timeline_worker` starts the thread that transcribes timeline
+   recordings (off with `TIMELINE_WORKER_ENABLED=false`).
+
+Both threads use the database as their queue (`FOR UPDATE SKIP LOCKED`), so
+several Gunicorn workers never take the same job. Each opens its own database
+session, and the command worker its own RabbitMQ connection, because the
+request's session and pika's connection are not thread-safe.
 
 For each request:
 
