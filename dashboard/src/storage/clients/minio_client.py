@@ -110,10 +110,16 @@ class MinIOClient(StorageClient):
         bucket = bucket or self.bucket
         try:
             response = self.client.get_object(bucket, remote_path)
-            return response.read()
         except S3Error as e:
             logger.error(f"Failed to read {remote_path} from MinIO: {e}")
             raise
+        try:
+            return response.read()
+        finally:
+            # Hand the connection back to the pool; otherwise every read
+            # leaves one open.
+            response.close()
+            response.release_conn()
 
     def delete_file(self, remote_path: str, bucket: str = None) -> None:
         """

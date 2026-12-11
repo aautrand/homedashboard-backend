@@ -26,8 +26,12 @@ class HomeServices:
     printer: ReceiptPrinter
 
 
-def build_home_services(db) -> HomeServices:
-    """Wire every service to one database session. Requires an app context."""
+def build_home_services(db, printer: ReceiptPrinter = None) -> HomeServices:
+    """Wire every service to one database session. Requires an app context.
+
+    Args:
+        printer: Defaults to the app's shared printer (request thread only).
+    """
     return HomeServices(
         todos=TodoManager(db),
         calendar=CalendarEventManager(db),
@@ -35,5 +39,5 @@ def build_home_services(db) -> HomeServices:
         quotes=QuoteManager(db),
         cards=CardManager(db),
         recipes=get_recipe_service(),
-        printer=get_receipt_printer(),
+        printer=printer or get_receipt_printer(),
     )

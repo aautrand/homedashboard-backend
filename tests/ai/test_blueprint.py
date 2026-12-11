@@ -590,10 +590,33 @@ AUTH = {"Authorization": "Bearer secret"}
 
 
 class TestAudioEventsEndpoint:
+    @pytest.fixture(autouse=True)
+    def command_files(self):
+        """No recording belongs to a queued command unless a test says so."""
+        with patch("dashboard.src.ai.VoiceCommandManager") as manager_cls:
+            manager_cls.return_value.is_command_file.return_value = False
+            yield manager_cls.return_value
+
     @pytest.fixture
     def events_app(self, db_app):
         db_app.config["MINIO_EVENT_TOKEN"] = "secret"
         return db_app
+
+    @patch("dashboard.src.ai._run_voice_query")
+    @patch("dashboard.src.ai.VoiceQueryManager")
+    @patch("dashboard.src.ai.get_storage_client")
+    def test_skips_recordings_of_queued_commands(
+        self, mock_get_storage, mock_vq_cls, mock_run, events_app, command_files
+    ):
+        mock_vq_cls.return_value.is_processed.return_value = False
+        command_files.is_command_file.return_value = True
+
+        with events_app.test_client() as client:
+            response = client.post("/ai/audio/events", json=minio_event(), headers=AUTH)
+
+        assert response.status_code == 200
+        assert response.get_json()["processed"] == []
+        mock_run.assert_not_called()
 
     @patch("dashboard.src.ai._run_voice_query")
     @patch("dashboard.src.ai.VoiceQueryManager")
