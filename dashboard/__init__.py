@@ -1,9 +1,11 @@
 import os
+from logging import getLogger
 
 from flask import Flask, request
 
 from dashboard.src.ai.clients import ollama_client, openai_transcription_client
 from dashboard.src.db import create_session
+from dashboard.src.e2e.envelope import parse_keys
 from dashboard.src.message_broker.clients.base import get_message_broker_client
 from dashboard.src.recipes.clients import tandoor_client
 from dashboard.src.utils.helpers import get_version
@@ -39,6 +41,17 @@ def setup_config(app):
     app.config["DB_PASSWORD"] = os.getenv("DB_PASSWORD")
     app.config["DB_NAME"] = os.getenv("DB_NAME")
     app.config["OPEN_WEATHER_API_KEY"] = os.getenv("OPEN_WEATHER_API_KEY")
+    app.config["E2E_KEYS"] = _read_e2e_keys(os.getenv("E2E_KEYS", ""))
+
+
+def _read_e2e_keys(raw: str) -> dict:
+    """Keys for /e2e. A bad setting refuses every envelope rather than stopping
+    the whole app; the error names the key id, never the key."""
+    try:
+        return parse_keys(raw)
+    except ValueError as e:
+        getLogger(__name__).error(f"E2E_KEYS ignored, /e2e refuses everything: {e}")
+        return {}
 
 
 def register_blueprints(app):
@@ -46,6 +59,7 @@ def register_blueprints(app):
     from dashboard.src.audio import audio
     from dashboard.src.calendars import calendar
     from dashboard.src.data import data
+    from dashboard.src.e2e import e2e, guard_tunnel
     from dashboard.src.learning import learning
     from dashboard.src.prints import prints
     from dashboard.src.quotes import quotes
@@ -65,6 +79,8 @@ def register_blueprints(app):
     app.register_blueprint(quotes)
     app.register_blueprint(recipes)
     app.register_blueprint(timeline)
+    app.register_blueprint(e2e)
+    guard_tunnel(app)
 
     from dashboard.src.audio import sock
 

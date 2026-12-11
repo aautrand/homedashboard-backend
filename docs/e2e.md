@@ -5,8 +5,8 @@ its way through. So the app encrypts every request itself, with a key that only
 the app and the backend have. Cloudflare sees only that a request went to
 `/e2e`, how large it was and when.
 
-Status: the envelope format and its code (`dashboard/src/e2e/envelope.py`) are
-done. The `/e2e` endpoint that uses them is being built.
+Code: the envelope in `dashboard/src/e2e/envelope.py`, the endpoint in
+`dashboard/src/e2e/__init__.py` and `gateway.py`.
 
 ## How a request travels
 
@@ -72,9 +72,48 @@ Response metadata:
 {"status": 201, "headers": {"Content-Type": "application/json"}, "request_id": "..."}
 ```
 
+`request_id` is a UUID and `sent_at` an ISO 8601 time with a timezone.
+`path` must start with `/`, carry no query (that goes in `query`) and must not
+be `/e2e`.
+
+## The endpoint
+
+`POST /e2e` with `Content-Type: application/octet-stream` and the envelope as
+the body. The backend opens it, runs the real request through the app exactly
+as if it had arrived directly, and seals the reply. The reply's metadata
+carries the real status and headers; the outer status is 200.
+
+Checks, in order, each answered with an **outer** status and a plain JSON
+`{"error": "..."}` (these are not encrypted and say nothing secret):
+
+| Outer | When |
+|---|---|
+| 405 | Not a POST |
+| 400 | Wrong Content-Type, malformed envelope or bad metadata (an app bug) |
+| 413 | Envelope over 26 MiB (27,262,976 bytes): room for a 25 MiB clip upload plus overhead |
+| 401 | Unknown key id, wrong key, or `sent_at` more than 5 minutes from the server's clock |
+| 409 | `request_id` already used: send again with a new one |
+
+Used request_ids are kept in `e2e_seen_requests` for 10 minutes (twice the
+clock window); anything older is refused by the clock check anyway. Every
+retry must therefore use a new request_id and nonce.
+
+Inner errors that a route did not already send as JSON (Flask's HTML 404 or
+405 pages, an unhandled 500) are replaced with `{"error": "<reason>"}`.
+`Content-Length`, `Connection` and `Transfer-Encoding` are dropped from both
+the inner request and the reply headers. The outer reply carries
+`Cache-Control: no-store` and the server's `Date` header.
+
+A request that came through Cloudflare (it has a `Cf-Ray` header) to any path
+other than `/e2e` is refused with 403. The tunnel only routes `/e2e` anyway;
+this is a backstop if that rule is ever changed. Devices on the home network
+keep calling the endpoints directly.
+
 ## Keys
 
-The backend reads its keys from a setting in the form `1:<base64>,2:<base64>`.
+The backend reads its keys from `E2E_KEYS`, in the form `1:<base64>,2:<base64>`.
+A malformed setting is logged (naming the key id, never the key) and refuses
+every envelope rather than stopping the app.
 Several keys let a new one be added before the old one is retired. Generate a
 key with:
 
