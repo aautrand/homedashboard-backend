@@ -34,6 +34,7 @@ import dashboard.src.ai.models.voice_query  # noqa: F401
 import dashboard.src.calendars.models.calendar_event  # noqa: F401
 import dashboard.src.calendars.models.todo  # noqa: F401
 import dashboard.src.data.models.device_event  # noqa: F401
+import dashboard.src.e2e.models.seen_request  # noqa: F401
 import dashboard.src.learning.models.card  # noqa: F401
 import dashboard.src.learning.models.checklist  # noqa: F401
 import dashboard.src.learning.models.checklist_note  # noqa: F401
