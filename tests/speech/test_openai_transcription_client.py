@@ -6,6 +6,7 @@ import requests
 from dashboard.src.speech.openai_transcription_client import (
     DEFAULT_MODEL,
     OpenAITranscriptionClient,
+    TranscriptionFailed,
 )
 
 
@@ -62,3 +63,34 @@ class TestOpenAITranscriptionClient:
 
         with pytest.raises(Exception, match="Failed to reach OpenAI"):
             OpenAITranscriptionClient(api_key="k").transcribe(MagicMock())
+
+
+class TestTranscriptionFailed:
+    @pytest.mark.parametrize("status", [400, 413, 415, 422])
+    def test_file_problems_are_rejections(self, status):
+        assert TranscriptionFailed("x", status_code=status).file_rejected
+
+    @pytest.mark.parametrize("status", [None, 401, 429, 500, 503])
+    def test_other_failures_may_succeed_later(self, status):
+        assert not TranscriptionFailed("x", status_code=status).file_rejected
+
+    @patch("dashboard.src.speech.openai_transcription_client.requests.post")
+    def test_http_error_carries_the_status(self, mock_post):
+        response = MagicMock(status_code=400, text="audio too long")
+        response.raise_for_status.side_effect = requests.HTTPError(response=response)
+        mock_post.return_value = response
+
+        with pytest.raises(TranscriptionFailed) as raised:
+            OpenAITranscriptionClient(api_key="k").transcribe(b"x")
+
+        assert raised.value.status_code == 400
+        assert raised.value.file_rejected
+
+    @patch("dashboard.src.speech.openai_transcription_client.requests.post")
+    def test_unreachable_has_no_status(self, mock_post):
+        mock_post.side_effect = requests.ConnectionError("down")
+
+        with pytest.raises(TranscriptionFailed) as raised:
+            OpenAITranscriptionClient(api_key="k").transcribe(b"x")
+
+        assert raised.value.status_code is None

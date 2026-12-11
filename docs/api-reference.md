@@ -55,15 +55,19 @@ These only store or transcribe. They do not run the agent.
 | WS | `/audio/ws` | Binary chunks over a WebSocket → stored in MinIO once the client stops sending. |
 | POST | `/audio/transcribe` | `{"filename": ...}` → transcription of a stored file. |
 
-## All-day timeline — `/timeline`
+## Timeline — `/timeline`
 
 Guide: [timeline.md](guides/timeline.md)
 
-Ambient recordings. They never reach the agent and never print.
+Button recordings (pendant single tap). They never reach the agent and never print.
+A background thread transcribes each clip into one segment: `status` goes
+`pending` → `processing` → `done`, or back to `pending` to retry (after 1 min,
+then 10 min) and `failed` after 3 attempts. A recording the transcription service
+rejects (too long, bad format) fails at once.
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/timeline/clips` | Multipart `file`, `clip_id`, `duration`, optional `captured_at` and `time_approximate`. 201 when stored, 200 when that `clip_id` already was. |
+| POST | `/timeline/clips` | Multipart `file`, `clip_id`, `duration`, optional `captured_at` and `time_approximate`. 201 when stored, 200 when that `clip_id` already was, 409 when it was stored with different details. |
 
 ## Calendar and todos — `/calendar`
 
