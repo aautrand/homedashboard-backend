@@ -16,6 +16,7 @@ def add(manager):
         captured_at=datetime(2026, 12, 5, 6, 58, tzinfo=timezone.utc),
         duration_ms=182400,
         time_approximate=False,
+        captured_offset_minutes=-420,
     )
 
 

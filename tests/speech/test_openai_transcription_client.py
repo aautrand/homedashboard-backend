@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from dashboard.src.ai.clients.openai_transcription_client import (
+from dashboard.src.speech.openai_transcription_client import (
     DEFAULT_MODEL,
     OpenAITranscriptionClient,
 )
@@ -22,7 +22,7 @@ class TestOpenAITranscriptionClient:
 
         assert client.model == DEFAULT_MODEL == "gpt-4o-transcribe"
 
-    @patch("dashboard.src.ai.clients.openai_transcription_client.requests.post")
+    @patch("dashboard.src.speech.openai_transcription_client.requests.post")
     def test_transcribe_posts_multipart_request(self, mock_post):
         mock_post.return_value = _response("  hello world  ")
         audio = MagicMock()
@@ -40,13 +40,13 @@ class TestOpenAITranscriptionClient:
             timeout=120,
         )
 
-    @patch("dashboard.src.ai.clients.openai_transcription_client.requests.post")
+    @patch("dashboard.src.speech.openai_transcription_client.requests.post")
     def test_missing_text_returns_empty_string(self, mock_post):
         mock_post.return_value.json.return_value = {}
 
         assert OpenAITranscriptionClient(api_key="k").transcribe(MagicMock()) == ""
 
-    @patch("dashboard.src.ai.clients.openai_transcription_client.requests.post")
+    @patch("dashboard.src.speech.openai_transcription_client.requests.post")
     def test_http_error_includes_body(self, mock_post):
         error_response = MagicMock(status_code=401, text="invalid_api_key")
         mock_post.return_value.raise_for_status.side_effect = requests.HTTPError(
@@ -56,7 +56,7 @@ class TestOpenAITranscriptionClient:
         with pytest.raises(Exception, match=r"\(401\): invalid_api_key"):
             OpenAITranscriptionClient(api_key="bad").transcribe(MagicMock())
 
-    @patch("dashboard.src.ai.clients.openai_transcription_client.requests.post")
+    @patch("dashboard.src.speech.openai_transcription_client.requests.post")
     def test_connection_error(self, mock_post):
         mock_post.side_effect = requests.ConnectionError("no route")
 

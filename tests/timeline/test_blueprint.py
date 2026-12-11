@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from flask import Flask, request
 
+import dashboard.src.speech as speech_module
 import dashboard.src.timeline as timeline_module
 from dashboard.src.timeline import timeline
 
@@ -194,6 +195,34 @@ class TestUploadClip:
         expected = before - timedelta(seconds=60)
         assert abs(saved["captured_at"] - expected) < timedelta(seconds=5)
 
+    def test_offset_sent_with_captured_at_is_stored(self, client, manager, storage):
+        upload(client, captured_at="2026-12-04T23:58:00.120-07:00")
+
+        assert manager.add_clip.call_args.kwargs["captured_offset_minutes"] == -420
+
+    def test_utc_captured_at_stores_offset_zero(self, client, manager, storage):
+        upload(client, captured_at="2026-12-05T06:58:00Z")
+
+        assert manager.add_clip.call_args.kwargs["captured_offset_minutes"] == 0
+
+    def test_estimated_time_uses_the_home_timezone_offset(
+        self, client, manager, storage
+    ):
+        client.application.config["TIMEZONE"] = "America/Phoenix"
+
+        upload(client, captured_at=None, duration="60")
+
+        saved = manager.add_clip.call_args.kwargs
+        assert saved["captured_offset_minutes"] == -420
+        assert saved["captured_at"].utcoffset() == timedelta(hours=-7)
+
+    def test_estimated_time_without_timezone_setting_is_utc(
+        self, client, manager, storage
+    ):
+        upload(client, captured_at=None, duration="60")
+
+        assert manager.add_clip.call_args.kwargs["captured_offset_minutes"] == 0
+
     def test_time_approximate_can_be_sent(self, client, manager, storage):
         upload(client, time_approximate="TRUE")
 
@@ -271,9 +300,18 @@ class TestUploadClip:
 
 
 class TestAmbientAudioStaysAway:
-    def test_timeline_code_never_imports_the_agent_or_printer(self):
-        """Ambient recordings must never reach the home agent or the printer."""
-        package = Path(timeline_module.__file__).parent
+    @pytest.mark.parametrize(
+        "package",
+        [
+            Path(timeline_module.__file__).parent,
+            # The timeline transcribes through speech/, so it is held to the
+            # same rule.
+            Path(speech_module.__file__).parent,
+        ],
+        ids=["timeline", "speech"],
+    )
+    def test_code_never_imports_the_agent_or_printer(self, package):
+        """Timeline recordings must never reach the home agent or the printer."""
         forbidden = ("dashboard.src.ai", "dashboard.src.prints")
 
         for path in package.rglob("*.py"):

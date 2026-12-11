@@ -1,7 +1,8 @@
-"""Ambient (all-day) recordings: stored, later transcribed into a timeline.
+"""Timeline recordings: stored, later transcribed into a timeline.
 
-These recordings are not voice commands. Nothing in this module may call the
-home agent, its tools or the printer.
+Started and stopped with the pendant's single tap. These recordings are not
+voice commands (those are a double tap, sent to /ai). Nothing in this module
+may call the home agent, its tools or the printer.
 """
 
 import math
@@ -11,8 +12,9 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from logging import getLogger
+from zoneinfo import ZoneInfo
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from dashboard.src.storage import TIMELINE_BUCKET, get_storage_client
@@ -46,6 +48,16 @@ class ClipUpload:
     @property
     def filename(self) -> str:
         return f"{self.clip_id}{self.ext}"
+
+    @property
+    def offset_minutes(self) -> int:
+        """The UTC offset captured_at was given in, which PostgreSQL drops."""
+        return int(self.captured_at.utcoffset().total_seconds() // 60)
+
+
+def local_zone(name):
+    """The TIMEZONE setting as a tzinfo, or UTC when unset."""
+    return ZoneInfo(name) if name else timezone.utc
 
 
 def _parse_bool(raw: str, field: str) -> bool:
@@ -158,7 +170,9 @@ def upload_clip():
         return jsonify({"error": "file is larger than 25 MB"}), 413
 
     try:
-        upload = parse_clip_upload(form, file, datetime.now(timezone.utc))
+        # Local time, so an estimated captured_at carries the home offset.
+        now = datetime.now(local_zone(current_app.config.get("TIMEZONE")))
+        upload = parse_clip_upload(form, file, now)
     except InvalidClip as e:
         return jsonify({"error": str(e)}), 400
 
@@ -193,6 +207,7 @@ def upload_clip():
             clip_id=upload.clip_id,
             filename=filename,
             captured_at=upload.captured_at,
+            captured_offset_minutes=upload.offset_minutes,
             duration_ms=upload.duration_ms,
             time_approximate=upload.time_approximate,
         )

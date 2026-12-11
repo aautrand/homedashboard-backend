@@ -48,6 +48,7 @@ import dashboard.src.learning.models.subject  # noqa: F401
 import dashboard.src.learning.models.topic  # noqa: F401
 import dashboard.src.quotes.models.quote  # noqa: F401
 import dashboard.src.timeline.models.audio_clip  # noqa: F401
+import dashboard.src.timeline.models.timeline_segment  # noqa: F401
 
 # add your model's MetaData object here
 # for 'autogenerate' support

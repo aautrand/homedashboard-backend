@@ -3,11 +3,12 @@ from logging import getLogger
 
 from flask import Flask, request
 
-from dashboard.src.ai.clients import ollama_client, openai_transcription_client
+from dashboard.src.ai.clients import ollama_client
 from dashboard.src.db import create_session
 from dashboard.src.e2e.envelope import parse_keys
 from dashboard.src.message_broker.clients.base import get_message_broker_client
 from dashboard.src.recipes.clients import tandoor_client
+from dashboard.src.speech import openai_transcription_client
 from dashboard.src.utils.helpers import get_version
 from dashboard.src.utils.logging import setup_logging
 
