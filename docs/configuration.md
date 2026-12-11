@@ -90,3 +90,4 @@ Both run as a thread inside each Gunicorn worker process.
 | `RECEIPT_WIDTH` | `48` | Printer columns: 48 for 80mm paper, 32 for 58mm. Must match the printer or centred text drifts. Read when the app starts |
 | `TIMEZONE` | server time | IANA name such as `America/Denver`. Used for the time the voice agent is told, the timestamp on its printed replies, and the estimated start of a timeline recording sent without `captured_at`. Set it before running migrations: one fills in existing recordings' offsets from it. Unset means server time, which is UTC in the container |
 | `SELF_HOST` | `localhost` | Host that printed QR codes point back to |
+| `DAILY_PRINT_POP_QUIZ` | `false` | Adds the flashcard pop quiz to the bottom of the daily receipt |
