@@ -47,6 +47,8 @@ def setup_config(app):
     app.config["COMMAND_WORKER_ENABLED"] = _env_flag("COMMAND_WORKER_ENABLED", True)
     # Background thread that transcribes timeline clips, and its model.
     app.config["TIMELINE_WORKER_ENABLED"] = _env_flag("TIMELINE_WORKER_ENABLED", True)
+    # The flashcard pop quiz at the bottom of the daily receipt. Off unless set.
+    app.config["DAILY_PRINT_POP_QUIZ"] = _env_flag("DAILY_PRINT_POP_QUIZ", False)
     app.config["TIMELINE_STT_MODEL"] = os.getenv(
         "TIMELINE_STT_MODEL", openai_transcription_client.DEFAULT_MODEL
     )

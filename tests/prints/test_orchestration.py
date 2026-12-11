@@ -216,6 +216,42 @@ class TestPrintTasks:
         assert result[""][0] == ""
         assert result[""][-1] == ""
 
+    def test_dinner_section_is_a_blank_line_and_a_write_in_line(self, print_tasks_app):
+        result = self._run(print_tasks_app, _make_print_tasks_patches())
+
+        assert result[" Tonight's Dinner "] == ["", "_" * RECEIPT_WIDTH]
+
+    def test_dinner_follows_quotes_and_precedes_weather(self, print_tasks_app):
+        patches = _make_print_tasks_patches(random_quote=self._make_quote())
+        keys = list(self._run(print_tasks_app, patches).keys())
+
+        assert keys[:4] == ["title", "", " Tonight's Dinner ", "Weather"]
+
+    def test_dinner_directly_under_date_without_quotes(self, print_tasks_app):
+        keys = list(self._run(print_tasks_app, _make_print_tasks_patches()).keys())
+
+        assert keys[:3] == ["title", " Tonight's Dinner ", "Weather"]
+
+    def _card(self, title="What is 2+2?"):
+        card = MagicMock()
+        card.title = title
+        return card
+
+    def test_pop_quiz_off_by_default(self, print_tasks_app):
+        patches = _make_print_tasks_patches(non_grokked_cards=[self._card()])
+        result = self._run(print_tasks_app, patches)
+
+        assert " Pop Quiz " not in result
+        assert "What is 2+2?" not in json.dumps(result)
+
+    def test_pop_quiz_prints_when_enabled(self, print_tasks_app):
+        print_tasks_app.config["DAILY_PRINT_POP_QUIZ"] = True
+        patches = _make_print_tasks_patches(non_grokked_cards=[self._card()])
+        result = self._run(print_tasks_app, patches)
+
+        assert result[" Pop Quiz "] == ["[] What is 2+2?"]
+        assert list(result.keys())[-1] == " Pop Quiz "
+
     def test_no_quote_section_when_pool_empty(self, print_tasks_app):
         patches = _make_print_tasks_patches()
         result = self._run(print_tasks_app, patches)

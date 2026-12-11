@@ -26,11 +26,12 @@ Call it **once a day**. See [What printing changes](#what-printing-changes).
 ## What is on it
 
 The title is today's date. Sections follow in this order, and a section with
-nothing in it is left out.
+nothing in it is left out (Tonight's Dinner always prints).
 
 | Section | Content | Where it comes from |
 |---|---|---|
 | *(untitled)* | A random quote, then the pinned quote, centred | [Quotes](quotes.md) |
+| Tonight's Dinner | A blank line and a full-width line to write tonight's dinner on by hand, so anything to defrost comes out in the morning | Always printed |
 | Weather | Current temperature, today's low/high in °C and °F, conditions | OpenWeatherMap, for `LAT_LONG` |
 | Birthdays | Names from calendar events with "birthday" in the title | iCloud calendar |
 | All Day Events | Events without a time | iCloud calendar |
@@ -39,7 +40,7 @@ nothing in it is left out.
 | Reminders | Every active reminder | [Reminders](routines-reminders-checklists.md#reminders) |
 | To Do | Every open todo, each with a `[ ]` checkbox | [Todos](todos-and-calendar.md#todos) |
 | Today's Study | One subject to study | [Subjects](flashcards-and-quizzes.md#study-subjects) |
-| Pop Quiz | Questions from flashcards still being learned | [Flashcards](flashcards-and-quizzes.md) |
+| Pop Quiz | Questions from flashcards still being learned. **Off by default**; set `DAILY_PRINT_POP_QUIZ=true` to include it | [Flashcards](flashcards-and-quizzes.md) |
 
 Roughly:
 
@@ -48,6 +49,10 @@ Roughly:
 
    "A quote from the rotation."
             - Its Author
+
+Tonight's Dinner
+
+________________________________________________
 
 Weather
 Current:               18C / 64F

@@ -22,13 +22,17 @@ from dashboard.src.learning.learning_manager import (
     SubjectManager,
 )
 from dashboard.src.prints.print_manager import PrintManager
-from dashboard.src.prints.receipts.formatter import ReceiptFormatter
+from dashboard.src.prints.receipts.formatter import RECEIPT_WIDTH, ReceiptFormatter
 from dashboard.src.prints.receipts.section import MultiElementSection
 from dashboard.src.quotes.quote_manager import QuoteManager
 from dashboard.src.weather.clients.base import get_weather_client
 from dashboard.src.weather.clients.models.open_weather import OpenWeather
 
 logger = getLogger(__name__)
+
+DINNER_TITLE = " Tonight's Dinner "
+# A blank line, then a full-width line to write the dinner on by hand.
+DINNER_LINES = ["", "_" * RECEIPT_WIDTH]
 
 
 def print_tasks():
@@ -65,6 +69,11 @@ def print_tasks():
                 bullet="",
             )
         )
+
+    # Filled in by hand in the morning, so anything to defrost comes out in time.
+    receipt_formatter.add_section(
+        MultiElementSection(title=DINNER_TITLE, items=DINNER_LINES, bullet="")
+    )
 
     # weather
     weather_client = get_weather_client("open-weather")
@@ -203,9 +212,10 @@ def print_tasks():
             )
         )
 
-    # Insert questions
-    card_manager = CardManager(request.db)
-    non_grokked_cards = card_manager.get_non_grokked_cards()
+    # Insert questions (off unless DAILY_PRINT_POP_QUIZ is set)
+    non_grokked_cards = []
+    if current_app.config.get("DAILY_PRINT_POP_QUIZ", False):
+        non_grokked_cards = CardManager(request.db).get_non_grokked_cards()
 
     if non_grokked_cards:
         card_items = [card.title for card in non_grokked_cards]
