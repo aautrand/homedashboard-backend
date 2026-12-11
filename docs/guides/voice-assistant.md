@@ -47,9 +47,64 @@ curl -X POST http://localhost:8050/ai/agent \
 The agent acts for real — that todo now exists. This endpoint does not print
 the reply (an explicit "print ..." request still prints).
 
-## Send a recording
+## Send a command from the phone
 
-This is what the Raspberry Pi does:
+The iPhone app (the pendant's double tap) queues the recording and polls for
+the result, so a slow agent never hits a proxy timeout and a retried upload
+never runs twice.
+
+```bash
+curl -X POST http://localhost:8050/ai/commands \
+  -F 'file=@request.m4a' \
+  -F 'command_id=0b7e4c1a-2222-4d3e-8f00-000000000001'
+```
+
+```json
+{
+  "command_id": "0b7e4c1a-2222-4d3e-8f00-000000000001",
+  "status": "pending",
+  "transcription": null,
+  "reply": null,
+  "error": null,
+  "created_at": "2026-12-11T17:40:02+00:00",
+  "finished_at": null
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `file` | yes | `.m4a`, `.wav`, `.mp3`, `.mp4`, `.mpeg`, `.mpga`, `.ogg`, `.oga`, `.flac` or `.webm`, at most 25 MB |
+| `command_id` | yes | A UUID made by the phone. Send the same one on every retry of the same recording |
+
+| Response | Meaning |
+|---|---|
+| 202 | Queued |
+| 200 | This `command_id` was already received; the body has its current state. It never runs twice |
+| 400 | A field is missing or invalid; `error` says which |
+| 413 | The file is over 25 MB |
+
+Then poll every second or two:
+
+```bash
+curl http://localhost:8050/ai/commands/0b7e4c1a-2222-4d3e-8f00-000000000001
+```
+
+The body has the same shape. `status` goes `pending` → `processing` → `done`
+or `failed`. An unknown `command_id` gets a 404.
+
+- When `done`, `transcription` and `reply` are set; both are `""` if nothing
+  was said.
+- When `failed`, `error` is a short message to show. **Failed commands are not
+  retried**, because the agent may already have acted. Saying it again sends a
+  new `command_id`.
+- A command still `pending` after 15 minutes, or cut off by a server restart,
+  is marked `failed`.
+- The recording is stored in the `audio` bucket as `<command_id><ext>`. The
+  reply prints as for any voice request.
+
+## Send a recording and wait
+
+The same pipeline in one request, which waits until it has finished:
 
 ```bash
 curl -X POST http://localhost:8050/ai/audio/upload \
@@ -78,7 +133,9 @@ A recording with no speech stops after step 2: `llm_response` is `""`, and
 nothing is saved or printed.
 
 Requests can take a while — over a minute when the agent needs several steps.
-Give the client a generous timeout.
+Give the client a generous timeout. Behind a proxy with a shorter limit
+(Cloudflare cuts off at 100 seconds), use `POST /ai/commands` instead: a
+cut-off request may still have run, so retrying it can run the command twice.
 
 ## Or let MinIO trigger it
 
@@ -109,8 +166,10 @@ curl -X POST http://localhost:8050/ai/audio/events \
   call is rejected.
 - A recording that was already answered is skipped, so a repeated notification
   does nothing.
-- Events from the `timeline` bucket are ignored. It is reserved for ambient
+- Events from the `timeline` bucket are ignored. It is reserved for timeline
   recordings, which are not commands and never reach the agent.
+- Recordings that belong to a command from `POST /ai/commands` are skipped:
+  the command worker runs those.
 
 ## When the reply is printed
 

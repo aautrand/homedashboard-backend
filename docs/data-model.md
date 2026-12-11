@@ -22,14 +22,17 @@ erDiagram
 
     checklists ||--o{ checklist_notes : has
 
+    audio_clips ||--o{ timeline_segments : "transcribed into"
+
     todo
     reminders
     routine_tasks
     quotes
     calendar_events
     voice_queries
+    voice_commands
     device_events
-    audio_clips
+    e2e_seen_requests
 ```
 
 The tables in the bottom row stand alone.
@@ -142,6 +145,26 @@ One row per answered voice request: the recording's `filename` in MinIO, the
 `transcription`, the agent's `response` and `created_at`. Also used to skip
 recordings that were already processed.
 
+### `voice_commands`
+
+One row per voice command sent by the iPhone app (`POST /ai/commands`). The
+command worker runs them in the background; the app polls for the result.
+
+| Column | Notes |
+|---|---|
+| `command_id` | UUID made by the phone, unique, so a retried upload never runs twice |
+| `filename` | Object name in the `audio` bucket, `<command_id><ext>` |
+| `status` | `pending`, `processing`, `done` or `failed`. Failed commands are never retried |
+| `transcription`, `reply` | Set when `done` |
+| `error` | A fixed short message when `failed`, never exception text |
+| `created_at`, `started_at`, `finished_at` | A command `pending` over 15 minutes, or `processing` over 10, is marked failed |
+
+### `e2e_seen_requests`
+
+`request_id`s already used in an `/e2e` envelope, with `received_at`. A reused
+one gets a 409. Each new request deletes rows older than 10 minutes (twice
+the ±5 minute clock window), so the table stays small.
+
 ### `device_events`
 
 A log of `device_id` + `recorded_at`, written by `POST /data/event`. Lets a
@@ -149,16 +172,35 @@ button or sensor record that something happened.
 
 ### `audio_clips`
 
-One row per ambient recording. The audio itself is kept in the MinIO bucket
-named `timeline`. Ambient recordings are not voice commands and never reach
-the home agent.
+One row per timeline recording (the pendant's single tap). The audio itself is
+kept in the MinIO bucket named `timeline`. Timeline recordings are not voice
+commands and never reach the home agent.
 
 | Column | Notes |
 |---|---|
 | `clip_id` | UUID made by the phone, unique, so a retried upload cannot be stored twice |
 | `filename` | Object name in the `timeline` bucket |
 | `captured_at` | When the recording started. Clips can arrive late, so order by this and not by `created_at` |
+| `captured_offset_minutes` | The UTC offset `captured_at` was sent with. PostgreSQL keeps only the moment, so the local date of a recording comes from this |
 | `duration_ms` | |
 | `time_approximate` | `captured_at` is an estimate |
 | `status` | `pending`, `processing`, `done` or `failed` |
+| `attempts` | Transcription attempts so far; `failed` after 3 |
+| `last_error` | A fixed short reason from the last failed attempt |
+| `processing_started_at` | When the current attempt started. A clip still `processing` 10 minutes later was cut off by a restart and is retried |
+| `retry_after` | Earliest time of the next attempt: 1 minute, then 10 minutes after a failure |
 | `created_at` | When the server received it |
+
+### `timeline_segments`
+
+The transcribed text of a recording. Each recording has one segment covering
+all of it (`start_ms` 0, `end_ms` its duration); the text is empty when nothing
+was said. Transcribing a recording again replaces its segment. Deleting a
+recording deletes its segments.
+
+| Column | Notes |
+|---|---|
+| `audio_clip_id` | The recording |
+| `start_ms`, `end_ms` | Offsets from the start of the recording |
+| `text` | The transcript. Never logged |
+| `created_at` | |

@@ -1,11 +1,18 @@
 # Configuration
 
-All configuration comes from environment variables. `.env.example` lists them.
+All configuration comes from real environment variables. `.env.example` lists
+them. The app does not read a `.env` file itself.
 
-For local work, copy it to `.env` in the repository root and fill it in. The
-app (`app.py`) and Alembic (`alembic/env.py`) both load that file on start.
-`.env` is gitignored — never commit it. In a deployment, pass real environment
-variables instead.
+Keep the values in a file outside the repository, readable only by you
+(`chmod 600`), and let the launcher pass them in:
+
+- `make serve` and `make migrate` read `ENV_FILE`, by default
+  `~/.config/homedashboard/env`.
+- `docker-compose.yml` uses `env_file`.
+- A systemd or Podman service uses `EnvironmentFile=`.
+
+Write values without quotes. Some launchers, such as Podman quadlets, pass
+quotes through as part of the value, which breaks keys.
 
 ## Required to start
 
@@ -41,7 +48,8 @@ Everything below is only needed for the features that use it.
 | `ANTHROPIC_API_KEY` | — | Claude: the voice agent and math worksheets. `ANTHROPIC_KEY` is accepted as a fallback |
 | `ANTHROPIC_WORKSPACE_ID` | — | Only for service-account keys, which are not tied to one workspace. Sent as the `anthropic-workspace-id` header |
 | `OPENAI_API_KEY` | — | Speech-to-text |
-| `OPENAI_STT_MODEL` | `gpt-4o-transcribe` | Transcription model |
+| `OPENAI_STT_MODEL` | `gpt-transcribe` | Transcription model for voice commands |
+| `TIMELINE_STT_MODEL` | `gpt-transcribe` | Transcription model for timeline recordings |
 | `OLLAMA_HOST` | `http://localhost:11434` | Local Ollama server for `POST /ai/message` |
 
 ### Storage (MinIO)
@@ -52,6 +60,21 @@ Everything below is only needed for the features that use it.
 | `MINIO_BUCKET` | `printer-images` | Default bucket, used for printed images. Recordings always go to a bucket named `audio` |
 | `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | `minioadmin` | Credentials |
 | `MINIO_EVENT_TOKEN` | — | Bearer token the bucket-notification webhook must present. Unset means the webhook rejects every call |
+
+### Background workers
+
+Both run as a thread inside each Gunicorn worker process.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `COMMAND_WORKER_ENABLED` | `true` | Runs voice commands queued by `POST /ai/commands`. Off means commands stay `pending` |
+| `TIMELINE_WORKER_ENABLED` | `true` | Transcribes timeline recordings. Off means they stay `pending` |
+
+### iPhone app (`/e2e`)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `E2E_KEYS` | — | Keys for the encrypted envelope, as `1:<base64>,2:<base64>`. See [e2e.md](e2e.md). Unset or malformed means `/e2e` rejects every request; the rest of the app still runs |
 
 ### Recipes
 
@@ -64,6 +87,6 @@ Everything below is only needed for the features that use it.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `RECEIPT_WIDTH` | `48` | Printer columns: 48 for 80mm paper, 32 for 58mm. Must match the printer or centred text drifts. **Set this as a real environment variable** — it is read before `.env` is loaded |
-| `TIMEZONE` | server time | IANA name such as `America/Denver`. Used for the time the voice agent is told and the timestamp on its printed replies. Unset means server time, which is UTC in the container |
+| `RECEIPT_WIDTH` | `48` | Printer columns: 48 for 80mm paper, 32 for 58mm. Must match the printer or centred text drifts. Read when the app starts |
+| `TIMEZONE` | server time | IANA name such as `America/Denver`. Used for the time the voice agent is told, the timestamp on its printed replies, and the estimated start of a timeline recording sent without `captured_at`. Set it before running migrations: one fills in existing recordings' offsets from it. Unset means server time, which is UTC in the container |
 | `SELF_HOST` | `localhost` | Host that printed QR codes point back to |
