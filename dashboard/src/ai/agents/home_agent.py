@@ -10,6 +10,7 @@ from langchain_core.messages import HumanMessage
 from dashboard.src.ai.agents.home_services import HomeServices, build_home_services
 from dashboard.src.ai.agents.home_tools import build_home_tools
 from dashboard.src.ai.clients.base import get_chat_model
+from dashboard.src.prints.printer import ReceiptPrinter
 
 SYSTEM_PROMPT = """\
 You are the assistant for a home dashboard. Requests usually arrive as \
@@ -79,8 +80,16 @@ def get_local_timezone() -> tzinfo | None:
     return ZoneInfo(timezone) if timezone else None
 
 
-def get_home_agent(db) -> HomeAgent:
-    """Build the agent wired to app config and one DB session. Requires an app context."""
+def get_home_agent(db, printer: ReceiptPrinter = None) -> HomeAgent:
+    """Build the agent wired to app config and one DB session. Requires an app context.
+
+    Args:
+        printer: Defaults to the app's shared printer. Code outside the request
+            thread must pass its own, because the shared RabbitMQ connection is
+            not thread-safe.
+    """
     return build_home_agent(
-        get_chat_model(), build_home_services(db), tz=get_local_timezone()
+        get_chat_model(),
+        build_home_services(db, printer=printer),
+        tz=get_local_timezone(),
     )

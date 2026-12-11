@@ -36,7 +36,9 @@ Guide: [voice-assistant.md](guides/voice-assistant.md)
 | Method | Path | Description |
 |---|---|---|
 | POST | `/ai/agent` | Sends `{"message": ...}` to the home agent as text. Does not print the reply. |
-| POST | `/ai/audio/upload` | Multipart `file`. Stores, transcribes, runs the agent and **prints** the reply. |
+| POST | `/ai/commands` | Multipart `file` + `command_id` (UUID made by the phone, reused on retry). Queues a voice command and returns **202** at once; a repeated `command_id` returns **200** with the current state and never runs it twice. 400 bad input, 413 over 25 MB. A background thread transcribes, runs the agent and **prints** the reply. |
+| GET | `/ai/commands/<command_id>` | `{command_id, status, transcription, reply, error, created_at, finished_at}`. `status` is `pending`, `processing`, `done` or `failed`. A failed command is not retried; one still pending after 15 minutes, or cut off by a restart, is failed. 404 if unknown. |
+| POST | `/ai/audio/upload` | Multipart `file`. Stores, transcribes, runs the agent and **prints** the reply, all before answering (used by the Pi). |
 | POST | `/ai/audio/events` | MinIO bucket-notification webhook. Requires `Authorization: Bearer <MINIO_EVENT_TOKEN>`. **Prints** replies. |
 | POST | `/ai/message` | Sends `{"message": ...}` to a local Ollama model. No tools, no printing. |
 

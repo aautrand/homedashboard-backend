@@ -8,6 +8,7 @@ from datetime import datetime
 from urllib.parse import unquote_plus
 
 from flask import Blueprint, current_app, jsonify, request
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from dashboard.src.prints.printer import get_receipt_printer
 from dashboard.src.storage import AUDIO_BUCKET, TIMELINE_BUCKET, get_storage_client
@@ -15,6 +16,8 @@ from dashboard.src.storage import AUDIO_BUCKET, TIMELINE_BUCKET, get_storage_cli
 from .agents.home_agent import get_home_agent, get_local_timezone
 from .agents.voice_agent import process_voice_query
 from .clients import get_ai_client
+from .command_worker import wake_command_worker
+from .voice_command_manager import VoiceCommandManager
 from .voice_query_manager import VoiceQueryManager
 
 logger = logging.getLogger(__name__)
@@ -158,6 +161,11 @@ def audio_events():
             logger.info(f"Skipping already processed recording {filename}")
             continue
 
+        if VoiceCommandManager(request.db).is_command_file(filename):
+            # The command worker runs it; running it here too would act twice.
+            logger.info(f"Skipping queued voice command {filename}")
+            continue
+
         try:
             audio = io.BytesIO(storage.read_file(filename, bucket))
             result = _run_voice_query(audio, filename)
@@ -168,3 +176,113 @@ def audio_events():
         processed.append({"filename": filename, **result})
 
     return jsonify({"status": "ok", "processed": processed})
+
+
+# Formats OpenAI's transcription endpoint accepts.
+COMMAND_EXTENSIONS = {
+    ".flac",
+    ".m4a",
+    ".mp3",
+    ".mp4",
+    ".mpeg",
+    ".mpga",
+    ".oga",
+    ".ogg",
+    ".wav",
+    ".webm",
+}
+# OpenAI's per-file transcription limit.
+MAX_COMMAND_BYTES = 25 * 1024 * 1024
+
+
+def _iso(value):
+    return value.isoformat() if value is not None else None
+
+
+def _command_json(command) -> dict:
+    return {
+        "command_id": str(command.command_id),
+        "status": command.status,
+        "transcription": command.transcription,
+        "reply": command.reply,
+        "error": command.error,
+        "created_at": _iso(command.created_at),
+        "finished_at": _iso(command.finished_at),
+    }
+
+
+@ai.route("/commands", methods=["POST"])
+def create_command():
+    """Queue a voice command and answer at once; the command worker runs it.
+
+    202 when queued. 200 with the current state when this command_id is
+    already stored, so a retry never runs a command twice. Poll
+    GET /ai/commands/<command_id> for the transcription and reply.
+    """
+    request.max_content_length = MAX_COMMAND_BYTES
+    try:
+        form, file = request.form, request.files.get("file")
+    except RequestEntityTooLarge:
+        return jsonify({"error": "file is larger than 25 MB"}), 413
+
+    if file is None or not file.filename:
+        return jsonify({"error": "file is required"}), 400
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in COMMAND_EXTENSIONS:
+        return jsonify({"error": "file type is not supported"}), 400
+    try:
+        command_id = uuid.UUID(form.get("command_id", ""))
+    except ValueError:
+        return jsonify({"error": "command_id must be a UUID"}), 400
+
+    manager = VoiceCommandManager(request.db)
+    existing = manager.get(command_id)
+    if existing is not None:
+        return jsonify(_command_json(existing)), 200
+
+    # Named after command_id, so a retry overwrites the same object.
+    filename = f"{command_id}{ext}"
+    temp_file = None
+    try:
+        temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=ext)
+        file.save(temp_file.name)
+        temp_file.close()
+        if os.path.getsize(temp_file.name) == 0:
+            return jsonify({"error": "file is empty"}), 400
+        get_storage_client("minio").upload_file(
+            temp_file.name, filename, bucket=AUDIO_BUCKET
+        )
+    except Exception as e:
+        logger.error(f"Failed to store voice command {command_id}: {e}")
+        return jsonify({"error": "Failed to store command"}), 500
+    finally:
+        if temp_file and os.path.exists(temp_file.name):
+            os.unlink(temp_file.name)
+
+    try:
+        command, created = manager.add(command_id, filename)
+    except Exception as e:
+        request.db.rollback()
+        logger.error(f"Failed to save voice command {command_id}: {e}")
+        return jsonify({"error": "Failed to save command"}), 500
+
+    if not created:
+        # A simultaneous copy stored it first.
+        return jsonify(_command_json(command)), 200
+
+    wake_command_worker(current_app)
+    logger.info(f"Queued voice command {command_id}")
+    return jsonify(_command_json(command)), 202
+
+
+@ai.route("/commands/<command_id>", methods=["GET"])
+def get_command(command_id):
+    try:
+        command_uuid = uuid.UUID(command_id)
+    except ValueError:
+        return jsonify({"error": "Command not found"}), 404
+
+    command = VoiceCommandManager(request.db).get(command_uuid)
+    if command is None:
+        return jsonify({"error": "Command not found"}), 404
+    return jsonify(_command_json(command)), 200

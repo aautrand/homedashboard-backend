@@ -43,6 +43,15 @@ def setup_config(app):
     app.config["DB_NAME"] = os.getenv("DB_NAME")
     app.config["OPEN_WEATHER_API_KEY"] = os.getenv("OPEN_WEATHER_API_KEY")
     app.config["E2E_KEYS"] = _read_e2e_keys(os.getenv("E2E_KEYS", ""))
+    # Background thread for POST /ai/commands; on unless set to false/0/off/no.
+    app.config["COMMAND_WORKER_ENABLED"] = _env_flag("COMMAND_WORKER_ENABLED", True)
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() not in ("0", "false", "no", "off")
 
 
 def _read_e2e_keys(raw: str) -> dict:
@@ -129,5 +138,9 @@ def create_app():
     configure_db(app)
     # Register blueprints
     register_blueprints(app)
+
+    from dashboard.src.ai.command_worker import start_command_worker
+
+    start_command_worker(app)
 
     return app

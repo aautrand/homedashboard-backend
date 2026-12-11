@@ -30,6 +30,7 @@ config.set_main_option("sqlalchemy.url", DATABASE_URL)
 fileConfig(config.config_file_name)
 
 # Import all models so Base.metadata is fully populated for autogenerate
+import dashboard.src.ai.models.voice_command  # noqa: F401
 import dashboard.src.ai.models.voice_query  # noqa: F401
 import dashboard.src.calendars.models.calendar_event  # noqa: F401
 import dashboard.src.calendars.models.todo  # noqa: F401
