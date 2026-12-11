@@ -21,7 +21,7 @@ class TestOpenAITranscriptionClient:
     def test_defaults(self):
         client = OpenAITranscriptionClient(api_key="sk-test")
 
-        assert client.model == DEFAULT_MODEL == "gpt-4o-transcribe"
+        assert client.model == DEFAULT_MODEL == "gpt-transcribe"
 
     @patch("dashboard.src.speech.openai_transcription_client.requests.post")
     def test_transcribe_posts_multipart_request(self, mock_post):

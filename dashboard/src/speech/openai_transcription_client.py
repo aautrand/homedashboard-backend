@@ -1,8 +1,9 @@
 import requests
 
-# gpt-4o-transcribe is OpenAI's most accurate transcription model; swap for
-# gpt-4o-mini-transcribe (cheaper) or whisper-1 via OPENAI_STT_MODEL.
-DEFAULT_MODEL = "gpt-4o-transcribe"
+# gpt-transcribe is OpenAI's current speech-to-text model ($0.0045/min,
+# cheaper than gpt-4o-transcribe). Override with OPENAI_STT_MODEL (voice
+# commands) or TIMELINE_STT_MODEL (timeline clips).
+DEFAULT_MODEL = "gpt-transcribe"
 
 DEFAULT_TIMEOUT = 120
 
