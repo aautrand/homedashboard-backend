@@ -100,7 +100,7 @@ sent.
 | Call | Prints |
 |---|---|
 | `GET /tasks/print` | The [daily receipt](daily-receipt.md) |
-| `POST /ai/audio/upload`, `POST /ai/audio/events` | A [voice reply](voice-assistant.md#when-the-reply-is-printed) |
+| `POST /ai/commands`, `POST /ai/audio/upload`, `POST /ai/audio/events` | A [voice reply](voice-assistant.md#when-the-reply-is-printed) |
 | `PUT /calendar/todo/<id>` with `"active": false` | The completed todo |
 | `POST /calendar/todo/<id>/print` | A todo |
 | `POST /calendar/events/print-next` | The next timed event |
