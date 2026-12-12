@@ -39,7 +39,7 @@ API key.
 
 These store or transcribe audio **without** running the voice assistant. To
 have a recording answered, use
-[`/ai/audio/upload`](voice-assistant.md#send-a-recording) instead.
+[`/ai/audio/upload`](voice-assistant.md#send-a-recording-and-wait) instead.
 
 Files are saved in the MinIO bucket named `audio` as
 `<timestamp>_<random id>.<ext>`.

@@ -34,6 +34,7 @@ curl -X POST http://localhost:8050/timeline/clips \
 | 201 | Stored. The device may delete its copy |
 | 200 | This `clip_id` was already stored. Nothing new was saved; the body has its current status |
 | 400 | A field is missing or invalid; `error` says which |
+| 409 | This `clip_id` was already stored with different details (file type, `duration`, `captured_at` or `time_approximate`); `error` names them. Do not retry: it is a bug in the sender |
 | 413 | The file is over 25 MB |
 | 500 | Storage or the database failed. Retry with the same `clip_id` |
 

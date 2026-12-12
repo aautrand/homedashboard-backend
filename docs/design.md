@@ -77,9 +77,9 @@ An accidental button press costs one transcription call and nothing else.
 
 MinIO can deliver the same bucket notification more than once.
 `POST /ai/audio/events` checks `voice_queries` for the filename first and skips
-recordings that were already answered. The webhook is also the only
-authenticated endpoint: it requires `Authorization: Bearer $MINIO_EVENT_TOKEN`,
-compared in constant time, and rejects everything when the token is unset.
+recordings that were already answered. The webhook also requires
+`Authorization: Bearer $MINIO_EVENT_TOKEN`, compared in constant time, and
+rejects everything when the token is unset.
 
 ### A print failure does not fail a voice request
 
@@ -142,10 +142,13 @@ multi-step agent run and outlast the 30-second default.
 
 ## Trade-offs
 
-### No authentication
+### No authentication on the home network
 
-Only the MinIO webhook checks a token. Every other endpoint is open, on the
-assumption that the service is reachable from a trusted home network only.
+Two endpoints check who is calling: the MinIO webhook needs a token, and
+`POST /e2e` only opens envelopes sealed with a key the app shares. Every other
+endpoint is open, on the assumption that it is reachable from a trusted home
+network only. As a backstop, requests that arrive through Cloudflare are refused
+on every path but `/e2e`. See [e2e.md](e2e.md).
 
 ### Print delivery is best effort
 

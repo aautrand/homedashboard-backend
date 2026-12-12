@@ -8,7 +8,9 @@ how to use them and show example requests.
 - Base URL: `http://<host>:8050`.
 - Request and response bodies are JSON unless noted. Send
   `Content-Type: application/json` with a body.
-- No authentication, except `POST /ai/audio/events`.
+- No authentication, except `POST /ai/audio/events` (a bearer token) and
+  `POST /e2e` (only opens requests encrypted with a key from `E2E_KEYS`).
+- Requests that arrive through Cloudflare get a 403 on every path but `/e2e`.
 - Errors are `{"error": "<message>"}` with a 4xx or 5xx status. A missing
   record is a 404; a missing required field is a 400.
 - **Prints** in the tables below means the call queues a print job.
@@ -18,6 +20,14 @@ how to use them and show example requests.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/info` | Returns `{"version": "..."}`. Useful as a health check. |
+
+## Encrypted requests — `/e2e`
+
+Guide: [e2e.md](e2e.md)
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/e2e` | An AES-256-GCM envelope (`application/octet-stream`) holding a request to any endpoint below. Runs it and returns the sealed reply with an outer 200; the real status is inside. Unencrypted JSON errors: 400 malformed, 401 wrong key or clock more than 5 minutes off, 405 not a POST, 409 `request_id` reused, 413 over 26 MiB. |
 
 ## Daily receipt and worksheets — `/tasks`
 
@@ -38,7 +48,7 @@ Guide: [voice-assistant.md](guides/voice-assistant.md)
 | POST | `/ai/agent` | Sends `{"message": ...}` to the home agent as text. Does not print the reply. |
 | POST | `/ai/commands` | Multipart `file` + `command_id` (UUID made by the phone, reused on retry). Queues a voice command and returns **202** at once; a repeated `command_id` returns **200** with the current state and never runs it twice. 400 bad input, 413 over 25 MB. A background thread transcribes, runs the agent and **prints** the reply. |
 | GET | `/ai/commands/<command_id>` | `{command_id, status, transcription, reply, error, created_at, finished_at}`. `status` is `pending`, `processing`, `done` or `failed`. A failed command is not retried; one still pending after 15 minutes, or cut off by a restart, is failed. 404 if unknown. |
-| POST | `/ai/audio/upload` | Multipart `file`. Stores, transcribes, runs the agent and **prints** the reply, all before answering (used by the Pi). |
+| POST | `/ai/audio/upload` | Multipart `file`. Stores, transcribes, runs the agent and **prints** the reply, all before answering. For clients that can wait over a minute. |
 | POST | `/ai/audio/events` | MinIO bucket-notification webhook. Requires `Authorization: Bearer <MINIO_EVENT_TOKEN>`. **Prints** replies. |
 | POST | `/ai/message` | Sends `{"message": ...}` to a local Ollama model. No tools, no printing. |
 
@@ -208,6 +218,7 @@ Guide: [printing.md](guides/printing.md)
 | Method | Path | Description |
 |---|---|---|
 | POST | `/prints/` | **Prints** lines of text. Body: `{"text": [lines]}`. |
+| POST | `/prints/document` | **Prints** a structured document: title, sections of label/value rows and an optional PNG. 400 for a bad document, 502 if MinIO or RabbitMQ is unreachable; both use `{"message": ...}`. |
 | POST | `/prints/stream` | **Prints** line by line without cutting, or cuts the paper. |
 
 ## Weather — `/weather`

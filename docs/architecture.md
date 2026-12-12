@@ -85,10 +85,10 @@ alembic/                    database migrations
 tests/                      mirrors dashboard/src
 ```
 
-Eleven blueprints are registered in `register_blueprints()`: `weather`,
+Twelve blueprints are registered in `register_blueprints()`: `weather`,
 `calendar`, `tasks`, `ai`, `audio`, `learning`, `prints`, `data`, `quotes`,
-`recipes`, `timeline`. The `learning` blueprint nests eight sub-blueprints under
-`/learning`.
+`recipes`, `timeline`, `e2e`. The `learning` blueprint nests eight
+sub-blueprints under `/learning`.
 
 ## Layers
 
@@ -189,13 +189,15 @@ Formats are described in the [printing guide](guides/printing.md).
 ## The daily receipt
 
 `GET /tasks/print` calls `orchestration.print_tasks()`, which adds sections in
-this order and skips any that are empty:
+this order and skips any that are empty (Tonight's Dinner always prints):
 
 ```mermaid
 flowchart LR
-    q[Quotes] --> w[Weather] --> b[Birthdays] --> a[All-day events] --> c[Calendar]
-    c --> r[Routines] --> rem[Reminders] --> t[To Do] --> s[Today's Study] --> p[Pop Quiz]
+    q[Quotes] --> d[Tonight's Dinner] --> w[Weather] --> b[Birthdays] --> a[All-day events] --> c[Calendar]
+    c --> r[Routines] --> rem[Reminders] --> t[To Do] --> s[Today's Study] -.-> p[Pop Quiz]
 ```
+
+The pop quiz is off unless `DAILY_PRINT_POP_QUIZ` is `true`.
 
 Building it has side effects: it syncs today's calendar from CalDAV into the
 database, advances the quote rotation, and records that interval routines,
@@ -257,11 +259,12 @@ called. The pipeline reads it to decide whether to print the reply:
 - `skip_reply_print` was used → the user asked for no printout;
 - otherwise → the reply is printed with a timestamp title.
 
-Three entry points reach the agent:
+Four entry points reach the agent:
 
 | Endpoint | Input | Prints the reply |
 |---|---|---|
-| `POST /ai/audio/upload` | Audio file from the Pi | Yes |
+| `POST /ai/commands` | Audio from the iPhone app, run by the command worker; the app polls for the result | Yes |
+| `POST /ai/audio/upload` | Audio file; the caller waits for the result | Yes |
 | `POST /ai/audio/events` | MinIO notification about a stored recording | Yes |
 | `POST /ai/agent` | Text | No |
 

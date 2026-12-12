@@ -13,27 +13,34 @@
 
 ```bash
 poetry install --no-root --with dev
-cp .env.example .env
+mkdir -p ~/.config/homedashboard
+cp -n .env.example ~/.config/homedashboard/env   # -n: never overwrite an existing file
+chmod 600 ~/.config/homedashboard/env
 ```
 
-Fill in `.env` — at minimum the `DB_*` and `RABBITMQ_*` values. See
+Fill in that file — at minimum the `DB_*` and `RABBITMQ_*` values. The app does
+not read a `.env` file; the `make` targets below pass the settings in. See
 [configuration.md](configuration.md).
 
-Create the tables:
+Create the tables in the database that `DB_HOST` and `DB_NAME` point at:
 
 ```bash
-alembic upgrade head
+poetry run make migrate
 ```
 
 ## Running
 
 ```bash
 # the way production runs it
-gunicorn --bind 0.0.0.0:8050 --timeout 180 app:app
+poetry run make serve
 
 # or Flask's development server
-FLASK_APP=app.py flask run --port 8050
+set -a; . ~/.config/homedashboard/env; set +a
+FLASK_APP=app.py poetry run flask run --port 8050
 ```
+
+`set -a` leaves the settings, secrets included, in that terminal until you
+close it.
 
 Then `curl http://localhost:8050/info` should return the version.
 
@@ -46,8 +53,8 @@ make run        # docker compose up
 
 Compose starts the app on port 8050 and a PostgreSQL 16 container named `db`
 (user `dashboard_user`, password `dashboard_password`, database `dashboard`).
-The repository is mounted into the container, so the app reads your `.env`;
-point `DB_HOST` at `db`.
+The app gets its settings from `~/.config/homedashboard/env`; point `DB_HOST`
+at `db`.
 
 Compose does not start RabbitMQ. Run one separately and set `RABBITMQ_HOST`,
 or the app will exit on startup.
@@ -56,6 +63,8 @@ or the app will exit on startup.
 
 | Target | Does |
 |---|---|
+| `make serve` | Runs the app on port 8050 with the settings from `ENV_FILE` |
+| `make migrate` | Applies migrations to the database named in `ENV_FILE` |
 | `make test` | Runs the test suite |
 | `make format` | `black` + `isort` |
 | `make format-check` | Checks formatting without changing files |
@@ -122,9 +131,13 @@ is called.
 ## Database migrations
 
 ```bash
-alembic upgrade head                                  # apply
-alembic revision --autogenerate -m "add foo table"    # create
+poetry run make migrate                                          # apply
+poetry run alembic revision --autogenerate -m "add foo table"    # create
 ```
+
+Both act on whichever database `DB_HOST` and `DB_NAME` point at, so check them
+first. `alembic` on its own needs the settings loaded into the terminal, as
+under [Running](#running).
 
 `alembic/env.py` imports every model module so autogenerate sees the whole
 schema. **When you add a model file, add its import there**, or autogenerate
