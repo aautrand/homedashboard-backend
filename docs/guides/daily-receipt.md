@@ -23,6 +23,52 @@ once each morning — for example with cron:
 
 Call it **once a day**. See [What printing changes](#what-printing-changes).
 
+## Print a demo
+
+For demos, photos and filming, `POST /tasks/print/demo` prints the same
+receipt, with the same layout, centring and section rules, filled with sample
+data instead of yours. It reads nothing from the database, calendar or
+weather service and changes nothing, so it can be called any number of times.
+
+```bash
+curl -X POST http://localhost:8050/tasks/print/demo
+# {"status": "ok"}
+```
+
+Replace any section with a JSON body. Keys you leave out keep their sample
+data; an empty list or `null` removes the section.
+
+```bash
+curl -X POST http://localhost:8050/tasks/print/demo \
+  -H 'Content-Type: application/json' \
+  -d '{
+        "quote": {"text": "Paper is the interface.", "author": "Me"},
+        "pinned_quote": null,
+        "weather": {"temp_c": 4, "min_c": -2, "max_c": 6, "conditions": "light snow"},
+        "events": [
+          {"summary": "Sam'\''s Birthday"},
+          {"time": "10:00", "summary": "Film the intro"}
+        ],
+        "routines": ["Water the plants"],
+        "reminders": [],
+        "todos": ["Buy milk"],
+        "study": "Spanish verbs",
+        "pop_quiz": ["What does HTTP 202 mean?"]
+      }'
+```
+
+| Key | Shape | Notes |
+|---|---|---|
+| `quote`, `pinned_quote` | `{"text", "author"?}` or `null` | Centred like real quotes |
+| `weather` | `{"temp_c", "min_c", "max_c", "conditions"}` | Partial objects are merged with the sample |
+| `events` | `[{"summary", "time"?}]` | `time` is `HH:MM`; no time means all-day. A summary containing "birthday" goes to Birthdays |
+| `routines`, `reminders`, `todos` | list of strings | |
+| `study` | string or `null` | |
+| `pop_quiz` | list of strings | Printed only when `DAILY_PRINT_POP_QUIZ` is on, like the real receipt |
+
+Add `?preview=true` to get the receipt back as JSON instead of printing it.
+Unknown keys or wrong types return 400 and print nothing.
+
 ## What is on it
 
 The title is today's date. Sections follow in this order, and a section with

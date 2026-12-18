@@ -37,6 +37,7 @@ Guide: [daily-receipt.md](guides/daily-receipt.md),
 | Method | Path | Description |
 |---|---|---|
 | GET | `/tasks/print` | Builds and **prints** the daily receipt. Changes state — see the guide. |
+| POST | `/tasks/print/demo` | **Prints** the daily receipt with sample data, laid out exactly like the real one. Reads and changes nothing. Optional JSON body replaces any section; `?preview=true` returns `{"status", "receipt"}` instead of printing. 400 on invalid JSON or overrides. See the guide. |
 | GET | `/tasks/math-problems` | Generates a math worksheet from `{"prompt": ...}` and **prints** it. |
 
 ## Voice assistant — `/ai`

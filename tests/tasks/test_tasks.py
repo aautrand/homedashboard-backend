@@ -1,3 +1,4 @@
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -129,3 +130,57 @@ class TestPrintTasksEndpoint:
         assert resp.status_code == 200
         assert resp.get_json()["status"] == "ok"
         app.config["message_broker_client"].send_message.assert_called_once()
+
+
+class TestPrintDemoEndpoint:
+
+    def _sent_receipt(self, app):
+        send = app.config["message_broker_client"].send_message
+        send.assert_called_once()
+        assert send.call_args.kwargs["routing_key"] == "text_print"
+        return json.loads(send.call_args.kwargs["body"])
+
+    def test_prints_sample_data_without_a_body(self, client, app, mock_db):
+        resp = client.post("/tasks/print/demo")
+        assert resp.status_code == 200
+        assert resp.get_json() == {"status": "ok"}
+        receipt = self._sent_receipt(app)
+        assert receipt[" To Do "] == [
+            "[ ] Buy milk",
+            "[ ] Fix the bike light",
+            "[ ] Reply to Jordan",
+        ]
+        # Reads and changes nothing.
+        assert mock_db.method_calls == []
+
+    def test_body_overrides_a_section(self, client, app):
+        resp = client.post("/tasks/print/demo", json={"todos": ["Film the intro"]})
+        assert resp.status_code == 200
+        assert self._sent_receipt(app)[" To Do "] == ["[ ] Film the intro"]
+
+    def test_preview_returns_the_receipt_without_printing(self, client, app):
+        resp = client.post("/tasks/print/demo?preview=true", json={"todos": []})
+        assert resp.status_code == 200
+        body = resp.get_json()
+        assert body["status"] == "ok"
+        assert " To Do " not in body["receipt"]
+        app.config["message_broker_client"].send_message.assert_not_called()
+
+    def test_pop_quiz_follows_the_config_flag(self, client, app):
+        app.config["DAILY_PRINT_POP_QUIZ"] = True
+        client.post("/tasks/print/demo")
+        assert " Pop Quiz " in self._sent_receipt(app)
+
+    def test_invalid_json(self, client, app):
+        resp = client.post(
+            "/tasks/print/demo", data="{not json", content_type="application/json"
+        )
+        assert resp.status_code == 400
+        assert resp.get_json() == {"error": "Body must be valid JSON"}
+        app.config["message_broker_client"].send_message.assert_not_called()
+
+    def test_invalid_override(self, client, app):
+        resp = client.post("/tasks/print/demo", json={"todos": "Buy milk"})
+        assert resp.status_code == 400
+        assert resp.get_json() == {"error": "todos must be a list of strings"}
+        app.config["message_broker_client"].send_message.assert_not_called()

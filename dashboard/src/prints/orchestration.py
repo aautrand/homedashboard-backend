@@ -21,76 +21,55 @@ from dashboard.src.learning.learning_manager import (
     RoutineTaskManager,
     SubjectManager,
 )
+from dashboard.src.prints.daily_receipt import DailyReceiptContent, build_daily_receipt
 from dashboard.src.prints.print_manager import PrintManager
-from dashboard.src.prints.receipts.formatter import RECEIPT_WIDTH, ReceiptFormatter
-from dashboard.src.prints.receipts.section import MultiElementSection
 from dashboard.src.quotes.quote_manager import QuoteManager
 from dashboard.src.weather.clients.base import get_weather_client
 from dashboard.src.weather.clients.models.open_weather import OpenWeather
 
 logger = getLogger(__name__)
 
-DINNER_TITLE = " Tonight's Dinner "
-# A blank line, then a full-width line to write the dinner on by hand.
-DINNER_LINES = ["", "_" * RECEIPT_WIDTH]
-
 
 def print_tasks():
     """
-    Build and return the daily tasks receipt data.
+    Gather today's data and build the daily receipt.
 
-    This orchestrates data from weather, calendar, routines, reminders,
-    subjects, and cards to build a comprehensive daily printout.
+    This collects weather, calendar, routines, reminders, todos, the study
+    subject and (optionally) pop quiz cards, and records what was shown. The
+    layout itself lives in `daily_receipt.build_daily_receipt()`, which the
+    demo print shares.
+
+    Side effects: syncs today's calendar into the database, advances the quote
+    rotation, and marks interval routines, reminders, todos and the study
+    subject as shown today.
 
     Returns:
         Dictionary with formatted receipt data ready for printing.
     """
-    receipt_formatter = ReceiptFormatter()
+    content = DailyReceiptContent()
 
     today = datetime.now()
     today_date = today.date()
 
-    # Quotes - added first so they print directly under the date header
+    # Quotes
     quote_manager = QuoteManager(request.db)
     pinned_quote = quote_manager.get_pinned_quote()
     random_quote = quote_manager.get_random_quote()
 
-    quote_items = PrintManager.extract_quotes(random_quote, pinned_quote)
-    if quote_items:
-        # Only the random quote advances the rotation; the pinned one prints
-        # every day and would otherwise skew the least-shown ordering.
-        if random_quote:
-            quote_manager.mark_quote_shown(random_quote.id, today_date)
+    content.quote_lines = PrintManager.extract_quotes(random_quote, pinned_quote)
+    # Only the random quote advances the rotation; the pinned one prints
+    # every day and would otherwise skew the least-shown ordering.
+    if content.quote_lines and random_quote:
+        quote_manager.mark_quote_shown(random_quote.id, today_date)
 
-        receipt_formatter.add_section(
-            MultiElementSection(
-                title="",
-                items=quote_items,
-                bullet="",
-            )
-        )
-
-    # Filled in by hand in the morning, so anything to defrost comes out in time.
-    receipt_formatter.add_section(
-        MultiElementSection(title=DINNER_TITLE, items=DINNER_LINES, bullet="")
-    )
-
-    # weather
+    # Weather
     weather_client = get_weather_client("open-weather")
     current_weather = weather_client.get_current_weather(current_app.config["LAT_LONG"])
     forecast_weather = weather_client.get_forecast_weather(
         current_app.config["LAT_LONG"]
     )
     weather = OpenWeather.from_current_and_forecast(current_weather, forecast_weather)
-
-    weather_items = PrintManager.extract_weather(weather)
-    receipt_formatter.add_section(
-        MultiElementSection(
-            title="Weather",
-            items=weather_items,
-            bullet="",
-        )
-    )
+    content.weather_lines = PrintManager.extract_weather(weather)
 
     # Sync and get calendar events from database
     calendar_manager = CalendarEventManager(request.db)
@@ -108,128 +87,51 @@ def print_tasks():
     db_events = calendar_manager.get_events_for_date(today_date)
     logger.info(f"Events from database: {len(db_events)}")
 
-    # Insert birthdays
-    birthdays, non_birthday_events = PrintManager.extract_birthdays_from_db(db_events)
-    if birthdays:
-        receipt_formatter.add_section(MultiElementSection(" Birthdays ", birthdays))
-
-    # Insert calendar events
-    all_day_events, timed_events = PrintManager.extract_events_from_db(
+    content.birthdays, non_birthday_events = PrintManager.extract_birthdays_from_db(
+        db_events
+    )
+    content.all_day_events, content.timed_events = PrintManager.extract_events_from_db(
         non_birthday_events, today_date
     )
-    if all_day_events:
-        receipt_formatter.add_section(
-            MultiElementSection(
-                " All Day Events ",
-                all_day_events,
-                bullet="-",
-            )
-        )
 
-    if timed_events:
-        receipt_formatter.add_section(
-            MultiElementSection(
-                " Calendar ",
-                timed_events,
-                bullet="*",
-                formatter=lambda t: f"{t[0]} - {t[1]}",
-            )
-        )
-
-    # Insert routine tasks
+    # Routine tasks
     routine_manager = RoutineTaskManager(request.db)
     routine_tasks = routine_manager.get_tasks_for_date(today_date)
+    # Mark interval-based tasks as shown
+    for task in routine_tasks:
+        if task.interval_days:
+            routine_manager.mark_task_shown(task.id, today_date)
+    content.routines = [task.title for task in routine_tasks]
 
-    if routine_tasks:
-        # Mark interval-based tasks as shown
-        for task in routine_tasks:
-            if task.interval_days:
-                routine_manager.mark_task_shown(task.id, today_date)
-
-        # Format tasks with checkboxes
-        routine_items = [f"[ ] {task.title}" for task in routine_tasks]
-        receipt_formatter.add_section(
-            MultiElementSection(
-                " Routines ",
-                routine_items,
-                bullet="",
-            )
-        )
-
-    # Insert reminders
+    # Reminders
     reminder_manager = ReminderManager(request.db)
     active_reminders = reminder_manager.get_active_reminders()
+    for reminder in active_reminders:
+        reminder_manager.mark_reminder_shown(reminder.id, today_date)
+    content.reminders = [reminder.title for reminder in active_reminders]
 
-    if active_reminders:
-        # Mark reminders as shown
-        for reminder in active_reminders:
-            reminder_manager.mark_reminder_shown(reminder.id, today_date)
-
-        reminder_items = [reminder.title for reminder in active_reminders]
-        receipt_formatter.add_section(
-            MultiElementSection(
-                " Reminders ",
-                reminder_items,
-                bullet="o ",
-            )
-        )
-
-    # Insert todos
+    # Todos
     todo_manager = TodoManager(request.db)
     active_todos = todo_manager.get_active_todos()
+    for todo in active_todos:
+        todo_manager.mark_todo_shown(todo.id, today_date)
+    content.todos = [todo.title for todo in active_todos]
 
-    if active_todos:
-        # Mark todos as shown
-        for todo in active_todos:
-            todo_manager.mark_todo_shown(todo.id, today_date)
-
-        todo_items = [todo.title for todo in active_todos]
-        receipt_formatter.add_section(
-            MultiElementSection(
-                " To Do ",
-                todo_items,
-                bullet="[ ] ",
-            )
-        )
-
-    # Insert studies (spaced repetition)
+    # Studies (spaced repetition)
     subject_manager = SubjectManager(request.db)
     study_subjects = subject_manager.get_subjects_for_study_today(
         today_date, max_subjects=1
     )
+    for subject in study_subjects:
+        subject_manager.mark_subject_studied(subject.id, today_date)
+    content.study_subjects = [subject.name for subject in study_subjects]
 
-    if study_subjects:
-        # Mark subjects as studied
-        for subject in study_subjects:
-            subject_manager.mark_subject_studied(subject.id, today_date)
-
-        study_items = [f"Study: {subject.name}" for subject in study_subjects]
-        receipt_formatter.add_section(
-            MultiElementSection(
-                " Today's Study ",
-                study_items,
-                bullet="*",
-            )
-        )
-
-    # Insert questions (off unless DAILY_PRINT_POP_QUIZ is set)
-    non_grokked_cards = []
+    # Pop quiz (off unless DAILY_PRINT_POP_QUIZ is set)
     if current_app.config.get("DAILY_PRINT_POP_QUIZ", False):
-        non_grokked_cards = CardManager(request.db).get_non_grokked_cards()
+        cards = CardManager(request.db).get_non_grokked_cards()
+        content.pop_quiz = [card.title for card in cards]
 
-    if non_grokked_cards:
-        card_items = [card.title for card in non_grokked_cards]
-        receipt_formatter.add_section(
-            MultiElementSection(
-                " Pop Quiz ",
-                card_items,
-                bullet="[] ",
-            )
-        )
-
-    # Insert tasks
-    final = receipt_formatter.build()
-    return final
+    return build_daily_receipt(content, today)
 
 
 def print_pop_quiz(
