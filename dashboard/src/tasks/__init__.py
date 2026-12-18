@@ -9,6 +9,7 @@ from flask import Blueprint, current_app, request
 
 from dashboard.src.ai.agents.math_agent import MathAgent
 from dashboard.src.ai.clients import get_ai_client
+from dashboard.src.prints.demo_receipt import DemoReceiptError, build_demo_receipt
 from dashboard.src.prints.orchestration import print_tasks
 from dashboard.src.prints.print_manager import PrintManager
 from dashboard.src.prints.receipts.formatter import MathPrinterFormatter
@@ -107,6 +108,36 @@ def current():
     rabbit_client = current_app.config["message_broker_client"]
     rabbit_client.send_message(
         exchange="", routing_key="text_print", body=json.dumps(tasks_list)
+    )
+    return {"status": "ok"}
+
+
+@tasks.route("/print/demo", methods=["POST"])
+def print_demo():
+    """The daily receipt with sample data. Reads and changes nothing.
+
+    Optional JSON body: replaces any sample section (see demo_receipt.DEFAULTS).
+    `?preview=true` returns the receipt instead of printing it.
+    """
+    overrides = request.get_json(silent=True)
+    if overrides is None and request.get_data():
+        return {"error": "Body must be valid JSON"}, 400
+
+    try:
+        receipt = build_demo_receipt(
+            overrides,
+            include_pop_quiz=current_app.config.get("DAILY_PRINT_POP_QUIZ", False),
+        )
+    except DemoReceiptError as e:
+        return {"error": str(e)}, 400
+
+    if request.args.get("preview", "").lower() in ("1", "true", "yes"):
+        return {"status": "ok", "receipt": receipt}
+
+    logger.info("Printing demo tasks")
+    rabbit_client = current_app.config["message_broker_client"]
+    rabbit_client.send_message(
+        exchange="", routing_key="text_print", body=json.dumps(receipt)
     )
     return {"status": "ok"}
 

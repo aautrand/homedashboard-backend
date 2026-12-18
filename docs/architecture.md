@@ -188,8 +188,10 @@ Formats are described in the [printing guide](guides/printing.md).
 
 ## The daily receipt
 
-`GET /tasks/print` calls `orchestration.print_tasks()`, which adds sections in
-this order and skips any that are empty (Tonight's Dinner always prints):
+`GET /tasks/print` calls `orchestration.print_tasks()`, which gathers the data
+and hands it to `daily_receipt.build_daily_receipt()`. That function owns the
+layout: it adds sections in this order and skips any that are empty (Tonight's
+Dinner and Weather always print):
 
 ```mermaid
 flowchart LR
@@ -203,6 +205,11 @@ Building it has side effects: it syncs today's calendar from CalDAV into the
 database, advances the quote rotation, and records that interval routines,
 reminders, todos and the study subject were shown today. See the
 [daily receipt guide](guides/daily-receipt.md).
+
+`POST /tasks/print/demo` (`prints/demo_receipt.py`) feeds sample data, through
+the same `PrintManager` helpers, into the same `build_daily_receipt()`, so the
+demo looks exactly like the real receipt but touches no database or outside
+service. A test builds both from the same data and asserts they are equal.
 
 ## The voice pipeline
 
