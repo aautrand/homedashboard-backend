@@ -115,7 +115,7 @@ def print_tasks():
     active_todos = todo_manager.get_active_todos()
     for todo in active_todos:
         todo_manager.mark_todo_shown(todo.id, today_date)
-    content.todos = [todo.title for todo in active_todos]
+    content.todos = [(todo.id, todo.title) for todo in active_todos]
 
     # Studies (spaced repetition)
     subject_manager = SubjectManager(request.db)

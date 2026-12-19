@@ -79,7 +79,7 @@ class TestOverrides:
 
     def test_replaces_a_section(self):
         receipt = build_demo_receipt({"todos": ["Film the intro"]}, now=NOW)
-        assert receipt[" To Do "] == ["[ ] Film the intro"]
+        assert receipt[" To Do "] == ["[ ] 1 Film the intro"]
         # Untouched sections keep their sample data.
         assert receipt[" Reminders "] == ["o Renew library books"]
 
@@ -196,7 +196,7 @@ class TestSameAsRealPrint:
                     get_active_todos=MagicMock(
                         return_value=[
                             SimpleNamespace(id=i, title=t)
-                            for i, t in enumerate(DEFAULTS["todos"])
+                            for i, t in enumerate(DEFAULTS["todos"], start=1)
                         ]
                     )
                 )

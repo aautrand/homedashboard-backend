@@ -37,7 +37,8 @@ class DailyReceiptContent:
     timed_events: List[Tuple[str, str]] = field(default_factory=list)
     routines: List[str] = field(default_factory=list)
     reminders: List[str] = field(default_factory=list)
-    todos: List[str] = field(default_factory=list)
+    # (id, title), so a todo can be completed or edited by the printed id.
+    todos: List[Tuple[int, str]] = field(default_factory=list)
     study_subjects: List[str] = field(default_factory=list)
     pop_quiz: List[str] = field(default_factory=list)
 
@@ -99,7 +100,12 @@ def build_daily_receipt(
 
     if content.todos:
         receipt_formatter.add_section(
-            MultiElementSection(" To Do ", content.todos, bullet="[ ] ")
+            MultiElementSection(
+                " To Do ",
+                content.todos,
+                bullet="[ ] ",
+                formatter=lambda t: f"{t[0]} {t[1]}",
+            )
         )
 
     if content.study_subjects:

@@ -19,7 +19,7 @@ def _full_content():
         timed_events=[("09:30", "Dentist")],
         routines=["Water the plants"],
         reminders=["Renew library books"],
-        todos=["Buy milk"],
+        todos=[(12, "Buy milk")],
         study_subjects=["Spanish verbs"],
         pop_quiz=["Capital of Australia?"],
     )
@@ -63,6 +63,6 @@ class TestBuildDailyReceipt:
         assert receipt[" Calendar "] == ["*09:30 - Dentist"]
         assert receipt[" Routines "] == ["[ ] Water the plants"]
         assert receipt[" Reminders "] == ["o Renew library books"]
-        assert receipt[" To Do "] == ["[ ] Buy milk"]
+        assert receipt[" To Do "] == ["[ ] 12 Buy milk"]
         assert receipt[" Today's Study "] == ["*Study: Spanish verbs"]
         assert receipt[" Pop Quiz "] == ["[] Capital of Australia?"]

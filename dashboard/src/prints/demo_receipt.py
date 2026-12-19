@@ -80,7 +80,8 @@ def build_demo_receipt(
 
     content.routines = list(data["routines"])
     content.reminders = list(data["reminders"])
-    content.todos = list(data["todos"])
+    # Sample todos have no real ids, so number them 1, 2, 3, ...
+    content.todos = list(enumerate(data["todos"], start=1))
     content.study_subjects = [data["study"]] if data["study"] else []
     if include_pop_quiz:
         content.pop_quiz = list(data["pop_quiz"])

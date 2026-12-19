@@ -160,7 +160,7 @@ class TestPrintTasks:
         result = self._run(print_tasks_app, patches)
         result_str = json.dumps(result)
         assert "To Do" in result_str
-        assert "Call dentist" in result_str
+        assert "[ ] 2 Call dentist" in result_str
 
     def test_reminders_and_todos_are_separate(self, print_tasks_app):
         reminder = MagicMock()
