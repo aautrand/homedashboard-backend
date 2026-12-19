@@ -146,9 +146,9 @@ class TestPrintDemoEndpoint:
         assert resp.get_json() == {"status": "ok"}
         receipt = self._sent_receipt(app)
         assert receipt[" To Do "] == [
-            "[ ] Buy milk",
-            "[ ] Fix the bike light",
-            "[ ] Reply to Jordan",
+            "[ ] 1 Buy milk",
+            "[ ] 2 Fix the bike light",
+            "[ ] 3 Reply to Jordan",
         ]
         # Reads and changes nothing.
         assert mock_db.method_calls == []
@@ -156,7 +156,7 @@ class TestPrintDemoEndpoint:
     def test_body_overrides_a_section(self, client, app):
         resp = client.post("/tasks/print/demo", json={"todos": ["Film the intro"]})
         assert resp.status_code == 200
-        assert self._sent_receipt(app)[" To Do "] == ["[ ] Film the intro"]
+        assert self._sent_receipt(app)[" To Do "] == ["[ ] 1 Film the intro"]
 
     def test_preview_returns_the_receipt_without_printing(self, client, app):
         resp = client.post("/tasks/print/demo?preview=true", json={"todos": []})
