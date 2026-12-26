@@ -40,7 +40,7 @@ def printer():
 def run(audio, transcriber, agent, voice_queries, printer):
     from dashboard.src.ai.agents.voice_agent import process_voice_query
 
-    def _run():
+    def _run(print_reply=True):
         return process_voice_query(
             audio,
             "audio/test.m4a",
@@ -48,6 +48,7 @@ def run(audio, transcriber, agent, voice_queries, printer):
             agent=agent,
             voice_queries=voice_queries,
             printer=printer,
+            print_reply=print_reply,
         )
 
     return _run
@@ -115,6 +116,14 @@ class TestProcessVoiceQuery:
         printed = printer.print_voice_response.call_args.args
         assert printed[0] == "Here is my response"
         assert "hello world" not in str(printed)
+
+    def test_does_not_print_response_when_reply_printing_is_disabled(
+        self, run, printer, voice_queries
+    ):
+        assert run(print_reply=False)["llm_response"] == "Here is my response"
+
+        printer.print_voice_response.assert_not_called()
+        voice_queries.add_voice_query.assert_called_once()
 
     def test_does_not_print_twice_when_agent_printed(self, run, agent, printer):
         agent.used_tools = {"list_todos", "print_text"}

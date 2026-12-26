@@ -25,7 +25,14 @@ class VoiceState(TypedDict, total=False):
     response: str
 
 
-def build_voice_graph(transcriber, agent, voice_queries, printer, tz: tzinfo = None):
+def build_voice_graph(
+    transcriber,
+    agent,
+    voice_queries,
+    printer,
+    tz: tzinfo = None,
+    print_reply: bool = True,
+):
     """
     Args:
         transcriber: Speech-to-text client exposing transcribe().
@@ -33,6 +40,7 @@ def build_voice_graph(transcriber, agent, voice_queries, printer, tz: tzinfo = N
         voice_queries: VoiceQueryManager for persisting the exchange.
         printer: ReceiptPrinter the reply is printed on.
         tz: Timezone for the receipt timestamp; None uses server time.
+        print_reply: Whether to print the agent's reply automatically.
     """
 
     def transcribe(state: VoiceState) -> dict:
@@ -62,6 +70,8 @@ def build_voice_graph(transcriber, agent, voice_queries, printer, tz: tzinfo = N
         return {}
 
     def print_response(state: VoiceState) -> dict:
+        if not print_reply:
+            return {}
         if agent.used_tools & PRINTING_TOOLS:
             logger.info("Agent already printed for %r", state["filename"])
             return {}
@@ -98,6 +108,7 @@ def process_voice_query(
     voice_queries,
     printer,
     tz: tzinfo = None,
+    print_reply: bool = True,
 ) -> dict:
     """
     Run the full voice query pipeline for one recording.
@@ -105,14 +116,15 @@ def process_voice_query(
     Args:
         audio: Readable audio file object.
         filename: Remote filename (stored in MinIO) used as the DB reference.
-        transcriber, agent, voice_queries, printer, tz: See build_voice_graph().
+        transcriber, agent, voice_queries, printer, tz, print_reply:
+            See build_voice_graph().
 
     Returns:
         Dict with transcription and llm_response ("" when nothing was said).
     """
-    result = build_voice_graph(transcriber, agent, voice_queries, printer, tz).invoke(
-        {"audio": audio, "filename": filename}
-    )
+    result = build_voice_graph(
+        transcriber, agent, voice_queries, printer, tz, print_reply
+    ).invoke({"audio": audio, "filename": filename})
     return {
         "transcription": result["transcription"],
         "llm_response": result.get("response", ""),

@@ -73,6 +73,7 @@ def run_voice_command(db, audio, filename: str, printer: ReceiptPrinter) -> dict
         voice_queries=VoiceQueryManager(db),
         printer=printer,
         tz=get_local_timezone(),
+        print_reply=False,
     )
 
 
